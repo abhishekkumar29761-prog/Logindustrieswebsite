@@ -59,7 +59,8 @@ export default function ResetPasswordPage() {
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
             <h1 className="mt-4 text-xl font-bold text-slate-950">Password updated</h1>
             <p className="mt-2 text-sm text-slate-600">You can now sign in with your new password.</p>
-            <Link href="/user" className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#102b43] px-5 text-sm font-semibold text-white hover:bg-blue-900">Sign in</Link>
+            <Link href="/user" className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#102b43] px-5 text-sm font-semibold text-white hover:bg-blue-900">Sign in to my account</Link>
+            <Link href="/admin/login" className="mt-3 inline-block text-sm font-semibold text-slate-600 underline underline-offset-4">Store admin? Sign in here</Link>
           </div>
         ) : recoveryToken === undefined ? (
           <p className="text-center text-sm text-slate-500">Loading…</p>

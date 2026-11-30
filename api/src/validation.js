@@ -4,7 +4,16 @@ function readStoreConfig(env = process.env) {
   const minOrder = Number(env.MIN_ORDER_VALUE) || 0;
   // Comma-separated PIN code prefixes, e.g. "110,122,201". Empty = deliver everywhere.
   const servicePinPrefixes = (env.SERVICE_PIN_PREFIXES || "").split(",").map((value) => value.trim()).filter(Boolean);
-  return { minOrder, servicePinPrefixes, deliveryFee: 0, currency: "INR" };
+  // Flat home-delivery charge, waived once the order reaches FREE_DELIVERY_ABOVE (0 = never waived).
+  const deliveryFee = Math.max(0, Number(env.DELIVERY_FEE) || 0);
+  const freeDeliveryAbove = Math.max(0, Number(env.FREE_DELIVERY_ABOVE) || 0);
+  return { minOrder, servicePinPrefixes, deliveryFee, freeDeliveryAbove, currency: "INR" };
+}
+
+function computeDeliveryFee(subtotal, config = readStoreConfig()) {
+  if (!config.deliveryFee) return 0;
+  if (config.freeDeliveryAbove > 0 && Number(subtotal) >= config.freeDeliveryAbove) return 0;
+  return config.deliveryFee;
 }
 
 function normalizePhone(value) {
@@ -47,4 +56,4 @@ function validateEnquiry(input) {
 // Customers may cancel until the team starts packing.
 const customerCancellable = new Set(["pending", "confirmed"]);
 
-module.exports = { customerCancellable, normalizePhone, readStoreConfig, validateDeliveryAddress, validateEnquiry };
+module.exports = { computeDeliveryFee, customerCancellable, normalizePhone, readStoreConfig, validateDeliveryAddress, validateEnquiry };

@@ -20,7 +20,7 @@ export function ShoppingCartPage() {
   const [address, setAddress] = useState({ phone: "", street: "", city: "", postalCode: "" });
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [storeConfig, setStoreConfig] = useState<{ minOrder: number; servicePinPrefixes: string[] }>({ minOrder: 0, servicePinPrefixes: [] });
+  const [storeConfig, setStoreConfig] = useState<{ minOrder: number; servicePinPrefixes: string[]; deliveryFee: number; freeDeliveryAbove: number }>({ minOrder: 0, servicePinPrefixes: [], deliveryFee: 0, freeDeliveryAbove: 0 });
 
   useEffect(() => {
     let active = true;
@@ -32,7 +32,7 @@ export function ShoppingCartPage() {
     let active = true;
     fetch(`${getApiBaseUrl()}/api/store-config`)
       .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { if (active && body) setStoreConfig({ minOrder: Number(body.minOrder) || 0, servicePinPrefixes: Array.isArray(body.servicePinPrefixes) ? body.servicePinPrefixes : [] }); })
+      .then((body) => { if (active && body) setStoreConfig({ minOrder: Number(body.minOrder) || 0, servicePinPrefixes: Array.isArray(body.servicePinPrefixes) ? body.servicePinPrefixes : [], deliveryFee: Number(body.deliveryFee) || 0, freeDeliveryAbove: Number(body.freeDeliveryAbove) || 0 }); })
       .catch(() => {});
     return () => { active = false; };
   }, []);
@@ -66,6 +66,7 @@ export function ShoppingCartPage() {
   const subtotal = cartProducts.reduce((sum, entry) => sum + (entry.product?.price ?? 0) * entry.line.quantity, 0);
   const quoteItems = cartProducts.filter(({ product }) => product?.price == null);
   const stockProblems = cartProducts.filter(({ line, product }) => product?.stock != null && line.quantity > product.stock);
+  const deliveryFee = storeConfig.deliveryFee > 0 && !(storeConfig.freeDeliveryAbove > 0 && subtotal >= storeConfig.freeDeliveryAbove) ? storeConfig.deliveryFee : 0;
   const belowMinimum = storeConfig.minOrder > 0 && quoteItems.length === 0 && subtotal < storeConfig.minOrder;
   const quoteEmail = `mailto:industrieslog@gmail.com?${new URLSearchParams({
     subject: "Product price request",
@@ -174,9 +175,10 @@ export function ShoppingCartPage() {
                 </a>
               </div>
             )}
-            <div className="mt-4 flex justify-between text-sm text-slate-600"><span>Home delivery</span><span className="font-semibold text-emerald-700">Free</span></div>
+            <div className="mt-4 flex justify-between text-sm text-slate-600"><span>Home delivery</span>{deliveryFee > 0 ? <span className="font-semibold text-slate-900">₹{deliveryFee.toLocaleString("en-IN")}</span> : <span className="font-semibold text-emerald-700">Free</span>}</div>
+            {deliveryFee > 0 && storeConfig.freeDeliveryAbove > 0 && <p className="mt-1 text-xs text-emerald-700">Add ₹{(storeConfig.freeDeliveryAbove - subtotal).toLocaleString("en-IN")} more for free delivery.</p>}
             <p className="mt-2 text-xs leading-5 text-slate-500">Our team will call you to confirm delivery and payment. No online payment is taken.</p>
-            <div className="mt-5 border-t border-slate-200 pt-4 text-sm font-bold text-slate-950">Order total <span className="float-right">₹{subtotal.toLocaleString("en-IN")}</span></div>
+            <div className="mt-5 border-t border-slate-200 pt-4 text-sm font-bold text-slate-950">Order total <span className="float-right">₹{(subtotal + deliveryFee).toLocaleString("en-IN")}</span></div>
 
             <form onSubmit={submitOrder} className="mt-6 space-y-4 border-t border-slate-200 pt-5">
               <h3 className="text-sm font-bold text-slate-900">Home delivery details</h3>

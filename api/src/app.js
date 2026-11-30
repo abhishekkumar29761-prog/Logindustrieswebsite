@@ -6,8 +6,8 @@ const multer = require("multer");
 const { randomUUID } = require("node:crypto");
 const { authClient, configured, serviceClient } = require("./supabase");
 const { authenticate } = require("./middleware/auth");
-const { notifyAdminEnquiry, notifyAdminNewOrder, sendCustomerConfirmation, sendMail } = require("./mailer");
-const { customerCancellable, readStoreConfig, validateDeliveryAddress, validateEnquiry } = require("./validation");
+const { notifyAdminEnquiry, notifyAdminNewOrder, sendCustomerConfirmation, sendMail, sendOrderStatusEmail } = require("./mailer");
+const { computeDeliveryFee, customerCancellable, readStoreConfig, validateDeliveryAddress, validateEnquiry } = require("./validation");
 
 const app = express();
 const maxProductImages = 50;
@@ -97,6 +97,16 @@ function isProductStorageImage(value) {
     return false;
   }
 }
+
+// Matches a customer's words against product name, description and category.
+function buildSearchFilter(raw) {
+  const term = String(raw ?? "").replace(/[,()"\\]/g, " ").replace(/[%_]/g, "\\$&").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!term) return null;
+  const like = `%${term}%`;
+  const slugLike = `%${term.replace(/\s+/g, "-")}%`;
+  return `name.ilike.${like},description.ilike.${like},category_slug.ilike.${slugLike}`;
+}
+app.locals.buildSearchFilter = buildSearchFilter;
 
 function toProduct(row) {
   const images = Array.isArray(row.images) ? row.images.filter(isProductStorageImage) : [];
@@ -245,8 +255,8 @@ app.post("/api/auth/reset-password", authLimiter, requireDatabase, async (req, r
 });
 
 app.get("/api/store-config", (req, res) => {
-  const { minOrder, servicePinPrefixes, deliveryFee, currency } = readStoreConfig();
-  res.json({ minOrder, servicePinPrefixes, deliveryFee, currency });
+  const { minOrder, servicePinPrefixes, deliveryFee, freeDeliveryAbove, currency } = readStoreConfig();
+  res.json({ minOrder, servicePinPrefixes, deliveryFee, freeDeliveryAbove, currency });
 });
 
 app.get("/api/categories", requireDatabase, async (req, res, next) => {
@@ -267,7 +277,8 @@ app.get("/api/products", requireDatabase, async (req, res, next) => {
   try {
     let query = serviceClient.from("products").select("*, categories(name, slug)", { count: "exact" }).eq("is_active", true);
     if (req.query.category) query = query.eq("category_slug", String(req.query.category));
-    if (req.query.q) query = query.ilike("name", `%${String(req.query.q).replace(/[%_]/g, "\\$&")}%`);
+    const search = buildSearchFilter(req.query.q);
+    if (search) query = query.or(search);
     const { data, error, count } = await query.order("created_at", { ascending: false }).range((page - 1) * limit, page * limit - 1);
     if (error) return next(error);
     res.json({ items: data.map(toProduct), count, page, limit });
@@ -440,6 +451,14 @@ app.post("/api/account/orders", requireDatabase, customer, async (req, res, next
       p_user_id: req.user.id, p_items: cleanItems, p_shipping_address: address.value,
     });
     if (error) return next(error);
+    // Add the home-delivery charge, if one is configured.
+    const fee = computeDeliveryFee(data.subtotal, config);
+    if (fee > 0) {
+      const total = Number(data.subtotal) + fee;
+      const { error: feeError } = await serviceClient.from("orders").update({ shipping_fee: fee, total }).eq("id", data.id);
+      if (feeError) console.error("Could not apply delivery fee:", feeError.message);
+      else Object.assign(data, { shipping_fee: fee, total });
+    }
     // Remember the details for next time (best effort).
     await serviceClient.from("profiles").update({ phone: address.value.phone, shipping_address: { address: address.value.address, city: address.value.city, postal_code: address.value.postal_code } }).eq("id", req.user.id);
     const { data: lines } = await serviceClient.from("order_items").select("product_name, quantity").eq("order_id", data.id);
@@ -656,6 +675,7 @@ app.patch("/api/admin/orders/:id", requireDatabase, admin, async (req, res, next
       const { data, error } = await serviceClient.rpc("update_order_status", { p_order_id: req.params.id, p_status: status });
       if (error) return next(error);
       item = data;
+      await emailCustomerAboutStatus(req.params.id, status);
       if (status === "cancelled") await serviceClient.from("orders").update({ cancelled_by: "admin" }).eq("id", req.params.id).is("cancelled_by", null);
     }
     if (adminNote !== undefined) {
@@ -788,6 +808,37 @@ function buildAnalytics(orders, days, since) {
   };
 }
 app.locals.buildAnalytics = buildAnalytics;
+
+async function emailCustomerAboutStatus(orderId, status) {
+  try {
+    const { data: order } = await serviceClient.from("orders").select("id, order_number, user_id").eq("id", orderId).maybeSingle();
+    if (!order) return;
+    const { data: owner } = await serviceClient.auth.admin.getUserById(order.user_id);
+    await sendOrderStatusEmail({ order, to: owner?.user?.email, status });
+  } catch (error) {
+    console.error("Status email failed:", error.message);
+  }
+}
+
+// Google rating shown in the storefront; falls back to the static values when no API key is configured.
+let googleSummaryCache = { at: 0, value: null };
+app.get("/api/google-summary", async (req, res) => {
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  const placeId = process.env.GOOGLE_PLACE_ID;
+  if (!key || !placeId) return res.json({ rating: null, count: null });
+  if (googleSummaryCache.value && Date.now() - googleSummaryCache.at < 6 * 3_600_000) return res.json(googleSummaryCache.value);
+  try {
+    const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "rating,userRatingCount" },
+    });
+    if (!response.ok) return res.json(googleSummaryCache.value || { rating: null, count: null });
+    const body = await response.json();
+    googleSummaryCache = { at: Date.now(), value: { rating: body.rating ?? null, count: body.userRatingCount ?? null } };
+    res.json(googleSummaryCache.value);
+  } catch {
+    res.json(googleSummaryCache.value || { rating: null, count: null });
+  }
+});
 
 app.use((req, res) => res.status(404).json({ error: "Route not found." }));
 app.use((error, req, res, next) => {

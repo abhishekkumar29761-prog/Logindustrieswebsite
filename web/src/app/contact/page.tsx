@@ -24,14 +24,15 @@ export default function ContactPage() {
           <section>
             <h2 className="text-lg font-bold text-slate-900">Get in touch</h2>
             <ul className="mt-3 space-y-3 text-sm leading-6 text-slate-600">
-              <li>Email: <a href="mailto:industrieslog@gmail.com" className="font-semibold text-cyan-900 hover:underline">industrieslog@gmail.com</a></li>
-              <li>Phone: <a href="tel:+919910252540" className="font-semibold text-cyan-900 hover:underline">+91 99102 52540</a></li>
+              <li>Email: <a href="mailto:industrieslog@gmail.com" className="font-semibold text-blue-900 hover:underline">industrieslog@gmail.com</a></li>
+              <li>Call: <a href="tel:+919910252510" className="font-semibold text-blue-900 hover:underline">+91 99102 52510</a></li>
+              <li>Call / WhatsApp: <a href="tel:+919910252540" className="font-semibold text-blue-900 hover:underline">+91 99102 52540</a></li>
             </ul>
           </section>
           <section>
             <h2 className="text-lg font-bold text-slate-900">Product enquiries</h2>
             <p className="mt-3 text-sm leading-7 text-slate-600">
-              Browse the <Link href="/products" className="font-semibold text-cyan-900 hover:underline">product catalogue</Link> and contact us for current availability, delivery details, and product support.
+              Browse the <Link href="/products" className="font-semibold text-blue-900 hover:underline">product catalogue</Link> and contact us for current availability, delivery details, and product support.
             </p>
           </section>
         </div>

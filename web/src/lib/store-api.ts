@@ -56,7 +56,7 @@ export async function getCatalogProducts(query: CatalogQuery = {}): Promise<Prod
   if (query.q) params.set("q", query.q);
   const fallbackCategory = categories.find((item) => item.slug === query.category)?.name;
   const fallbackItems = products.filter((product) => !fallbackCategory || product.category === fallbackCategory)
-    .filter((product) => !query.q || product.name.toLowerCase().includes(query.q.toLowerCase()));
+    .filter((product) => !query.q || `${product.name} ${product.description ?? ""} ${product.category}`.toLowerCase().includes(query.q.toLowerCase()));
   const fallbackStart = (page - 1) * limit;
   const fallback = { items: fallbackItems.slice(fallbackStart, fallbackStart + limit), count: fallbackItems.length, page, limit };
 

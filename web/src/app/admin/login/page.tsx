@@ -82,8 +82,9 @@ export default function AdminLoginPage() {
             />
           </div>
 
-          <div className="flex justify-end text-sm text-slate-400">
+          <div className="flex items-center justify-between text-sm text-slate-400">
             <span className="text-slate-500">Admin access only</span>
+            <Link href="/user/forgot-password" className="font-semibold text-cyan-300 underline underline-offset-4 hover:text-cyan-200">Forgot password?</Link>
           </div>
 
           <button

@@ -98,4 +98,20 @@ function notifyAdminEnquiry({ name, email, phone, message, productSlug }) {
   return sendMail({ to: adminEmail(), subject: `Enquiry from ${name}`, text, html, replyTo: email || undefined });
 }
 
-module.exports = { mailConfigured, notifyAdminEnquiry, notifyAdminNewOrder, sendCustomerConfirmation, sendMail };
+const statusCopy = {
+  confirmed: { subject: "is confirmed", line: "Good news — our team has confirmed your order and is getting it ready." },
+  shipped: { subject: "is out for delivery", line: "Your order is on its way to you. Please keep your phone handy for the delivery call." },
+  delivered: { subject: "was delivered", line: "Your order has been delivered. Thank you for shopping with LOG Industries! If you liked the product, a review helps other customers." },
+  cancelled: { subject: "was cancelled", line: "Your order has been cancelled and any reserved stock released. If you didn't expect this, please call us." },
+};
+
+function sendOrderStatusEmail({ order, to, status }) {
+  const copy = statusCopy[status];
+  if (!copy || !to) return Promise.resolve({ sent: false, reason: "no-template" });
+  const link = `${siteUrl()}/user/orders/${order.id}`;
+  const text = `Your order ${order.order_number} ${copy.subject}.\n\n${copy.line}\n\nView your order: ${link}\n\nLOG Industries · +91 99102 52510`;
+  const html = `<h2>Order ${escapeHtml(order.order_number)} ${escapeHtml(copy.subject)}</h2><p>${escapeHtml(copy.line)}</p><p><a href="${link}">View your order</a></p><p>LOG Industries · +91 99102 52510</p>`;
+  return sendMail({ to, subject: `Order ${order.order_number} ${copy.subject}`, text, html, replyTo: adminEmail() });
+}
+
+module.exports = { sendOrderStatusEmail, mailConfigured, notifyAdminEnquiry, notifyAdminNewOrder, sendCustomerConfirmation, sendMail };

@@ -199,3 +199,40 @@ test("analytics ignore cancelled orders in revenue and rank top products", () =>
   assert.equal(result.topProducts[0].name, "Lock");
   assert.equal(result.topProducts.length, 1);
 });
+
+const { computeDeliveryFee } = require("../src/validation");
+const { sendOrderStatusEmail } = require("../src/mailer");
+
+test("delivery fee is flat, and waived above the free-delivery threshold", () => {
+  assert.equal(computeDeliveryFee(500, readStoreConfig({})), 0);
+  const flat = readStoreConfig({ DELIVERY_FEE: "60" });
+  assert.equal(computeDeliveryFee(500, flat), 60);
+  const waived = readStoreConfig({ DELIVERY_FEE: "60", FREE_DELIVERY_ABOVE: "1000" });
+  assert.equal(computeDeliveryFee(999, waived), 60);
+  assert.equal(computeDeliveryFee(1000, waived), 0);
+  assert.equal(readStoreConfig({ DELIVERY_FEE: "-5" }).deliveryFee, 0);
+});
+
+test("product search matches name, description and category and is injection-safe", () => {
+  const { buildSearchFilter } = app.locals;
+  assert.equal(buildSearchFilter("   "), null);
+  assert.equal(buildSearchFilter(undefined), null);
+  assert.equal(buildSearchFilter("water tank"), "name.ilike.%water tank%,description.ilike.%water tank%,category_slug.ilike.%water-tank%");
+  const hostile = buildSearchFilter("a),is_active.eq.false,(b");
+  assert.equal(hostile.split(",").length, 3, "commas and brackets from the customer must not add filters");
+  assert.match(buildSearchFilter("100%"), /100\\%/);
+});
+
+test("customers are only emailed for meaningful order status changes", async () => {
+  assert.equal((await sendOrderStatusEmail({ order: { id: "1", order_number: "LI-1" }, to: "a@b.co", status: "processing" })).reason, "no-template");
+  assert.equal((await sendOrderStatusEmail({ order: { id: "1", order_number: "LI-1" }, to: "a@b.co", status: "shipped" })).reason, "mail-not-configured");
+  assert.equal((await sendOrderStatusEmail({ order: { id: "1", order_number: "LI-1" }, to: undefined, status: "shipped" })).reason, "no-template");
+});
+
+test("Google summary falls back to nulls without an API key", async () => {
+  const saved = [process.env.GOOGLE_PLACES_API_KEY, process.env.GOOGLE_PLACE_ID];
+  delete process.env.GOOGLE_PLACES_API_KEY; delete process.env.GOOGLE_PLACE_ID;
+  const body = await (await fetch(`${baseUrl}/api/google-summary`)).json();
+  assert.deepEqual(body, { rating: null, count: null });
+  [process.env.GOOGLE_PLACES_API_KEY, process.env.GOOGLE_PLACE_ID] = saved.map((value) => value ?? "");
+});
