@@ -13,7 +13,7 @@ export function InfoPage({ title, intro, sections }: { title: string; intro: str
           <section key={section.title}>
             <h2 className="text-lg font-bold text-slate-900">{section.title}</h2>
             <div className="mt-3 space-y-3 text-sm leading-7 text-slate-600">
-              {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+              {section.paragraphs.map((paragraph, index) => <div key={index}>{paragraph}</div>)}
             </div>
           </section>
         ))}

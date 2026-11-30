@@ -1,29 +1,17 @@
-const customerTokenKey = "logindustries-customer-token";
-const customerAuthEvent = "logindustries-customer-auth-change";
+import { createSessionStore, type StoredSession } from "@/lib/session-store";
 
-export function subscribeToCustomerAuth(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(customerAuthEvent, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(customerAuthEvent, onChange);
-  };
-}
+// Customers stay signed in across visits; the token is refreshed automatically.
+const customerSession = createSessionStore({ key: "logindustries-customer-session", event: "logindustries-customer-auth-change", persistent: true });
 
-export function getCustomerToken() {
-  return window.sessionStorage.getItem(customerTokenKey);
-}
+export const subscribeToCustomerAuth = customerSession.subscribe;
+export const getCustomerToken = customerSession.getToken;
+export const startCustomerSessionKeeper = customerSession.startKeeper;
+export const clearCustomerToken = customerSession.clear;
 
 export function getServerCustomerToken() {
   return null;
 }
 
-export function setCustomerToken(token: string) {
-  window.sessionStorage.setItem(customerTokenKey, token);
-  window.dispatchEvent(new Event(customerAuthEvent));
-}
-
-export function clearCustomerToken() {
-  window.sessionStorage.removeItem(customerTokenKey);
-  window.dispatchEvent(new Event(customerAuthEvent));
+export function setCustomerSession(session: StoredSession) {
+  customerSession.setSession(session);
 }

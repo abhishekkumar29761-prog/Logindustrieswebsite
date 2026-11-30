@@ -16,8 +16,10 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.logindustries.com"),
-  title: "LogIndustries | Industrial Ecommerce Store",
-  description: "Premium industrial tools, safety gear, and supply products built with Next.js.",
+  title: "LOG Industries | Smart Water Controllers, Locks & Door Closers",
+  description: "Buy smart water tank controllers, sanitizer dispensers, smartphone security locks and automatic door closers from LOG Industries, New Delhi. Home delivery available.",
+  openGraph: { type: "website", siteName: "LOG Industries", locale: "en_IN", images: [{ url: "/logindustries.png" }] },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

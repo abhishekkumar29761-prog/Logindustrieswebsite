@@ -3,7 +3,7 @@ import Link from "next/link";
 import { canonicalMetadata, publicRoutes } from "@/lib/seo";
 import { InfoPage } from "@/components/info-page";
 
-export const metadata = canonicalMetadata(publicRoutes.about);
+export const metadata = { ...canonicalMetadata(publicRoutes.about), title: "About Us | LOG Industries", description: "LOG Industries, a unit of Raja Engineering Works in New Delhi, makes smart water controllers, sanitizer dispensers, security locks and door closers." };
 
 export default function AboutPage() {
   return (

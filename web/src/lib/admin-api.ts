@@ -1,33 +1,21 @@
 import { getApiBaseUrl } from "@/lib/api-url";
+import { createSessionStore, type StoredSession } from "@/lib/session-store";
 
-const adminTokenKey = "logindustries-admin-token";
-const adminAuthEvent = "logindustries-admin-auth-change";
+// Admin sessions end when the tab closes, but are refreshed while it is open.
+const adminSession = createSessionStore({ key: "logindustries-admin-session", event: "logindustries-admin-auth-change", persistent: false });
 
-export function subscribeToAdminAuth(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(adminAuthEvent, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(adminAuthEvent, onChange);
-  };
-}
-
-export function getAdminToken() {
-  return window.sessionStorage.getItem(adminTokenKey);
-}
+export const subscribeToAdminAuth = adminSession.subscribe;
+export const getAdminToken = adminSession.getToken;
+export const hasAdminSession = adminSession.hasSession;
+export const startAdminSessionKeeper = adminSession.startKeeper;
+export const clearAdminToken = adminSession.clear;
 
 export function getServerAdminToken() {
   return null;
 }
 
-export function setAdminToken(token: string) {
-  window.sessionStorage.setItem(adminTokenKey, token);
-  window.dispatchEvent(new Event(adminAuthEvent));
-}
-
-export function clearAdminToken() {
-  window.sessionStorage.removeItem(adminTokenKey);
-  window.dispatchEvent(new Event(adminAuthEvent));
+export function setAdminSession(session: StoredSession) {
+  adminSession.setSession(session);
 }
 
 export async function adminRequest<T>(path: string, token: string, init?: RequestInit): Promise<T> {

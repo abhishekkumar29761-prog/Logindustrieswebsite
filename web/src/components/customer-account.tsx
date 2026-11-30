@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, MapPin, MessageSquareText, PackageCheck, Save, UserRound } from "lucide-react";
 
-import { clearCustomerToken, getCustomerToken, getServerCustomerToken, setCustomerToken, subscribeToCustomerAuth } from "@/lib/auth-store";
+import { clearCustomerToken, getCustomerToken, getServerCustomerToken, setCustomerSession, subscribeToCustomerAuth } from "@/lib/auth-store";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { PasswordInput } from "@/components/password-input";
 
@@ -110,7 +110,7 @@ export function CustomerAccount() {
         return;
       }
       if (authMode === "login" && result.profile?.role !== "customer") throw new Error("This account does not have customer access.");
-      setCustomerToken(result.session.access_token);
+      setCustomerSession(result.session);
       const nextPath = new URLSearchParams(window.location.search).get("next");
       if (nextPath?.startsWith("/") && !nextPath.startsWith("//")) router.replace(nextPath);
     } catch (error) {
@@ -196,6 +196,7 @@ export function CustomerAccount() {
                   <label htmlFor="account-password" className="block text-sm font-medium text-slate-700">Password</label>
                   <PasswordInput id="account-password" name="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={8} required className="mt-2 w-full border border-slate-300 px-3 py-3 outline-none focus:border-cyan-800" />
                 </div>
+                {authMode === "login" && <p className="-mt-1 text-right"><Link href="/user/forgot-password" className="text-sm font-semibold text-blue-900 underline underline-offset-4">Forgot password?</Link></p>}
                 {authMode === "register" && <label className="block text-sm font-medium text-slate-700">Phone<input name="phone" type="tel" autoComplete="tel" className="mt-2 w-full border border-slate-300 px-3 py-3 outline-none focus:border-cyan-800" /></label>}
                 <button disabled={submitting} className="min-h-11 w-full bg-[#102b43] px-5 text-sm font-semibold text-white transition hover:bg-cyan-900 disabled:opacity-60">{submitting ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"}</button>
               </form>
@@ -234,10 +235,10 @@ export function CustomerAccount() {
             <div className="max-w-3xl">
               <div className="mb-7"><h2 className="text-xl font-bold text-slate-950">Your orders</h2><p className="mt-1 text-sm text-slate-500">Order history and delivery updates.</p></div>
               {orders.length ? <div className="divide-y divide-slate-200 border-y border-slate-200">
-                {orders.map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
+                {orders.map((order) => <Link key={order.id} href={`/user/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-4 py-4 transition hover:bg-slate-50">
                   <div><p className="font-semibold text-slate-900">{order.order_number}</p><p className="text-sm text-slate-500">{new Date(order.created_at).toLocaleDateString("en-IN")}</p></div>
-                  <div className="text-right"><p className="font-bold text-slate-900">₹{Number(order.total).toLocaleString("en-IN")}</p><p className="text-xs font-semibold uppercase text-slate-600">{order.status} · payment {order.payment_status}</p></div>
-                </div>)}
+                  <div className="text-right"><p className="font-bold text-slate-900">₹{Number(order.total).toLocaleString("en-IN")}</p><p className="text-xs font-semibold uppercase text-slate-600">{order.status} · payment {order.payment_status}</p><p className="mt-1 text-xs font-semibold text-blue-800">View details →</p></div>
+                </Link>)}
               </div> : <div className="border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center"><PackageCheck className="mx-auto h-8 w-8 text-slate-400" /><h3 className="mt-4 text-base font-semibold text-slate-900">No orders yet</h3><p className="mt-2 text-sm leading-6 text-slate-600">Orders placed through this account will appear here.</p><Link href="/products" className="mt-6 inline-flex min-h-10 items-center bg-[#102b43] px-4 text-sm font-semibold text-white">Browse products</Link></div>}
             </div>
           ) : (

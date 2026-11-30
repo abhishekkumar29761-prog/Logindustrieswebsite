@@ -1,15 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ShoppingCart } from "lucide-react";
 
-import { addCartItem } from "@/lib/cart-store";
+import { addCartItem, getCartSnapshot, parseCart } from "@/lib/cart-store";
 import type { Product } from "@/lib/mock-data";
 
 export function AddToCartButton({ product, compact = false }: { product: Product; compact?: boolean }) {
   const [added, setAdded] = useState(false);
 
+  useEffect(() => {
+    if (!added) return;
+    const timer = window.setTimeout(() => setAdded(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [added]);
+
+  const soldOut = product.stock != null && product.stock <= 0;
+  const [limitHit, setLimitHit] = useState(false);
+
   function add() {
+    const inCart = parseCart(getCartSnapshot()).find((line) => line.productId === String(product.id))?.quantity ?? 0;
+    if (product.stock != null && inCart >= product.stock) {
+      setLimitHit(true);
+      return;
+    }
+    setLimitHit(false);
     addCartItem(product.id);
     setAdded(true);
   }
@@ -18,11 +33,12 @@ export function AddToCartButton({ product, compact = false }: { product: Product
     <button
       type="button"
       onClick={add}
-      aria-label={`${added ? "Added" : "Add"} ${product.name} to cart`}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-sm font-semibold transition duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${compact ? "min-w-11 px-3" : "w-full"} ${added ? "border-emerald-700 bg-emerald-700 text-white" : "border-[#102b43] bg-[#102b43] text-white hover:border-blue-900 hover:bg-blue-900"}`}
+      disabled={soldOut}
+      aria-label={soldOut ? `${product.name} is out of stock` : `Add ${product.name} to cart`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 text-sm font-semibold transition duration-200 active:scale-[0.98] ${compact ? "min-h-10 shrink-0" : "min-h-12 w-full text-base"} ${soldOut ? "border-slate-200 bg-slate-100 text-slate-500" : limitHit ? "border-amber-600 bg-amber-600 text-white" : added ? "border-emerald-700 bg-emerald-700 text-white" : "border-[#102b43] bg-[#102b43] text-white hover:border-blue-900 hover:bg-blue-900"}`}
     >
-      {added ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}
-      <span>{added ? "Added" : "Add to cart"}</span>
+      {added && !soldOut ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}
+      <span aria-live="polite">{soldOut ? (compact ? "Sold out" : "Out of stock") : limitHit ? "Max in stock" : added ? "Added" : compact ? "Add" : "Add to cart"}</span>
     </button>
   );
 }

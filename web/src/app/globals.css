@@ -47,6 +47,47 @@ a {
   text-decoration: none;
 }
 
+::selection {
+  background: var(--li-cyan-soft);
+}
+
+:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  border-radius: 0.5rem;
+  background: var(--li-navy);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #fff;
+  transition: top 150ms ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 img {
   display: block;
   max-width: 100%;
@@ -54,6 +95,10 @@ img {
 
 button {
   cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 .brand-logo {
@@ -69,4 +114,23 @@ button {
 
 .admin-login-shell {
   background: radial-gradient(circle at top, rgba(86, 212, 255, 0.12), transparent 35%), linear-gradient(135deg, #071a38 0%, #0b1e3d 100%);
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #print-slip,
+  #print-slip * {
+    visibility: visible;
+  }
+
+  #print-slip {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
 }

@@ -7,7 +7,7 @@ const mapSearch = encodeURIComponent(address);
 
 export function ContactMap() {
   return (
-    <section className="rounded-sm border border-slate-200 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
       <div>
         <div>
           <h2 className="text-lg font-bold text-slate-900">Our address</h2>
@@ -18,7 +18,7 @@ export function ContactMap() {
         </div>
       </div>
 
-      <div className="mt-4 overflow-hidden border border-slate-200">
+      <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
         <iframe
           title={`Map showing ${address}`}
           src={`https://maps.google.com/maps?q=${mapSearch}&output=embed`}

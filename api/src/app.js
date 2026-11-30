@@ -6,6 +6,8 @@ const multer = require("multer");
 const { randomUUID } = require("node:crypto");
 const { authClient, configured, serviceClient } = require("./supabase");
 const { authenticate } = require("./middleware/auth");
+const { notifyAdminEnquiry, notifyAdminNewOrder, sendCustomerConfirmation, sendMail } = require("./mailer");
+const { customerCancellable, readStoreConfig, validateDeliveryAddress, validateEnquiry } = require("./validation");
 
 const app = express();
 const maxProductImages = 50;
@@ -34,6 +36,9 @@ app.use(express.json({ limit: "32kb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: "draft-8", legacyHeaders: false }));
 
 const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false });
+const refreshLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false });
+const contactLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 8, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "Too many messages. Please call us instead." } });
+const siteBaseUrl = () => (process.env.SITE_URL || "https://www.logindustries.com").replace(/\/+$/, "");
 const customer = authenticate("customer");
 const admin = authenticate("admin");
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -130,7 +135,7 @@ app.get("/health", (req, res) => {
   res.json({ ok: true, service: "logindustries-api", supabaseConfigured: configured });
 });
 
-app.get("/api/supabase-status", requireDatabase, async (req, res, next) => {
+app.get("/api/supabase-status", requireDatabase, admin, async (req, res, next) => {
   try {
     const { count, error } = await serviceClient.from("products").select("id", { count: "exact", head: true });
     if (error) return next(error);
@@ -201,6 +206,47 @@ app.post("/api/auth/logout", requireDatabase, async (req, res, next) => {
     if (error) return next(error);
     res.status(204).end();
   } catch (error) { next(error); }
+});
+
+app.post("/api/auth/refresh", refreshLimiter, requireDatabase, async (req, res, next) => {
+  const { refresh_token: refreshToken } = req.body || {};
+  if (typeof refreshToken !== "string" || !refreshToken || refreshToken.length > 2048) return res.status(400).json({ error: "refresh_token is required." });
+  try {
+    const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
+    if (error || !data.session) return res.status(401).json({ error: "Your session has expired. Please sign in again." });
+    res.json({ session: data.session });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/auth/forgot-password", authLimiter, requireDatabase, async (req, res, next) => {
+  const { email } = req.body || {};
+  if (!validEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
+  const origin = req.get("origin");
+  const redirectOrigin = origin && (allowedOrigins.has(origin) || /^http:\/\/localhost:\d+$/.test(origin)) ? origin : siteBaseUrl();
+  try {
+    const { error } = await authClient.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${redirectOrigin}/user/reset-password` });
+    if (error && process.env.NODE_ENV !== "production") console.error("Password reset:", error.message);
+    // Always the same answer so the endpoint cannot be used to discover accounts.
+    res.json({ message: "If an account exists for that email, a reset link is on its way." });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/auth/reset-password", authLimiter, requireDatabase, async (req, res, next) => {
+  const token = (req.get("authorization") || "").replace(/^Bearer /, "");
+  if (!token) return res.status(401).json({ error: "This reset link is invalid or has expired." });
+  if (!validPassword(req.body?.password)) return res.status(400).json({ error: "Password must be at least 8 characters." });
+  try {
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data.user) return res.status(401).json({ error: "This reset link is invalid or has expired. Request a new one." });
+    const { error: updateError } = await serviceClient.auth.admin.updateUserById(data.user.id, { password: req.body.password });
+    if (updateError) return next(updateError);
+    res.json({ message: "Password updated. You can now sign in." });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/store-config", (req, res) => {
+  const { minOrder, servicePinPrefixes, deliveryFee, currency } = readStoreConfig();
+  res.json({ minOrder, servicePinPrefixes, deliveryFee, currency });
 });
 
 app.get("/api/categories", requireDatabase, async (req, res, next) => {
@@ -293,6 +339,40 @@ app.get("/api/account/orders", requireDatabase, customer, async (req, res, next)
   } catch (error) { next(error); }
 });
 
+app.get("/api/account/orders/:id", requireDatabase, customer, async (req, res, next) => {
+  try {
+    const { data, error } = await serviceClient.from("orders")
+      .select("id, order_number, status, payment_status, currency, subtotal, shipping_fee, total, shipping_address, created_at, order_items(id, product_name, product_image, quantity, unit_price, line_total)")
+      .eq("id", req.params.id).eq("user_id", req.user.id).maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(404).json({ error: "Order not found." });
+    res.json({ item: data, cancellable: customerCancellable.has(data.status) });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/account/orders/:id/cancel", requireDatabase, customer, async (req, res, next) => {
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
+  try {
+    const { data: order, error: lookupError } = await serviceClient.from("orders")
+      .select("id, order_number, status, total").eq("id", req.params.id).eq("user_id", req.user.id).maybeSingle();
+    if (lookupError) return next(lookupError);
+    if (!order) return res.status(404).json({ error: "Order not found." });
+    if (!customerCancellable.has(order.status)) {
+      return res.status(409).json({ error: "This order is already being prepared or delivered, so it can't be cancelled online. Please call us." });
+    }
+    const { data, error } = await serviceClient.rpc("update_order_status", { p_order_id: order.id, p_status: "cancelled" });
+    if (error) return next(error);
+    // Needs the 202611300001 migration; the cancellation itself has already succeeded.
+    await serviceClient.from("orders").update({ cancel_reason: reason || null, cancelled_by: "customer" }).eq("id", order.id);
+    await sendMail({
+      to: process.env.ADMIN_NOTIFY_EMAIL || "industrieslog@gmail.com",
+      subject: `Order ${order.order_number} cancelled by customer`,
+      text: `${req.profile.full_name || "A customer"} cancelled order ${order.order_number}.\nReason: ${reason || "not given"}\nStock has been returned.`,
+    });
+    res.json({ item: data });
+  } catch (error) { next(error); }
+});
+
 app.get("/api/account/reviews", requireDatabase, customer, async (req, res, next) => {
   try {
     const { data, error } = await serviceClient.from("product_reviews")
@@ -339,7 +419,9 @@ app.post("/api/account/products/:slug/review", requireDatabase, customer, async 
 app.post("/api/account/orders", requireDatabase, customer, async (req, res, next) => {
   const { items, shipping_address: shippingAddress } = req.body || {};
   if (!Array.isArray(items) || !items.length || items.length > 50) return res.status(400).json({ error: "Order must contain between 1 and 50 items." });
-  if (!shippingAddress || typeof shippingAddress !== "object" || Array.isArray(shippingAddress)) return res.status(400).json({ error: "A shipping_address object is required." });
+  const config = readStoreConfig();
+  const address = validateDeliveryAddress(shippingAddress, config);
+  if (address.error) return res.status(400).json({ error: address.error });
   const cleanItems = [];
   for (const item of items) {
     if (!item || typeof item.product_id !== "string" || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 100) {
@@ -348,11 +430,36 @@ app.post("/api/account/orders", requireDatabase, customer, async (req, res, next
     cleanItems.push({ product_id: item.product_id, quantity: item.quantity });
   }
   try {
+    if (config.minOrder > 0) {
+      const { data: priced, error: priceError } = await serviceClient.from("products").select("id, price").in("id", cleanItems.map((item) => item.product_id));
+      if (priceError) return next(priceError);
+      const subtotal = cleanItems.reduce((sum, item) => sum + Number(priced.find((row) => row.id === item.product_id)?.price ?? 0) * item.quantity, 0);
+      if (subtotal < config.minOrder) return res.status(400).json({ error: `Minimum order value for home delivery is ₹${config.minOrder.toLocaleString("en-IN")}.` });
+    }
     const { data, error } = await serviceClient.rpc("place_order", {
-      p_user_id: req.user.id, p_items: cleanItems, p_shipping_address: shippingAddress,
+      p_user_id: req.user.id, p_items: cleanItems, p_shipping_address: address.value,
     });
     if (error) return next(error);
-    res.status(201).json({ item: data, message: "Order created with payment pending." });
+    // Remember the details for next time (best effort).
+    await serviceClient.from("profiles").update({ phone: address.value.phone, shipping_address: { address: address.value.address, city: address.value.city, postal_code: address.value.postal_code } }).eq("id", req.user.id);
+    const { data: lines } = await serviceClient.from("order_items").select("product_name, quantity").eq("order_id", data.id);
+    const mailItems = (lines || []).map((line) => ({ name: line.product_name, quantity: line.quantity }));
+    await Promise.allSettled([
+      notifyAdminNewOrder({ order: data, customer: { name: req.profile.full_name }, address: address.value, items: mailItems }),
+      sendCustomerConfirmation({ order: data, to: req.user.email, address: address.value, items: mailItems }),
+    ]);
+    res.status(201).json({ item: data, message: "Order placed. Our team will call you to confirm delivery." });
+  } catch (error) { next(error); }
+});
+
+app.post("/api/contact", contactLimiter, requireDatabase, async (req, res, next) => {
+  const validated = validateEnquiry(req.body);
+  if (validated.error) return res.status(400).json({ error: validated.error });
+  try {
+    const { error: storeError } = await serviceClient.from("enquiries").insert(validated.value);
+    const mail = await notifyAdminEnquiry({ ...validated.value, productSlug: validated.value.product_slug });
+    if (storeError && !mail.sent) return res.status(503).json({ error: "We couldn't send your message right now. Please call or WhatsApp us." });
+    res.status(201).json({ message: "Thanks! We'll get back to you shortly." });
   } catch (error) { next(error); }
 });
 
@@ -363,12 +470,27 @@ app.get("/api/admin/summary", requireDatabase, admin, async (req, res, next) => 
       serviceClient.from("categories").select("slug", { count: "exact", head: true }),
       serviceClient.from("orders").select("id", { count: "exact", head: true }),
       serviceClient.from("orders").select("total").eq("payment_status", "paid"),
+      serviceClient.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending"),
+      serviceClient.from("orders").select("id", { count: "exact", head: true }).in("status", ["confirmed", "processing", "shipped"]),
+      serviceClient.from("products").select("id, name, slug, stock").eq("is_active", true).not("stock", "is", null).lte("stock", 5).order("stock").limit(10),
     ]);
     const failed = results.find((result) => result.error);
     if (failed) return next(failed.error);
-    const [productRows, categoryRows, orderRows, paidRows] = results;
+    const [productRows, categoryRows, orderRows, paidRows, pendingRows, activeRows, lowStockRows] = results;
     const paidRevenue = paidRows.data.reduce((total, row) => total + Number(row.total), 0);
-    res.json({ products: productRows.count, categories: categoryRows.count, orders: orderRows.count, paidRevenue, currency: "INR" });
+    // These need the 202611300001 migration; fall back to zero until it is applied.
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const [cancelledRows, enquiryRows] = await Promise.all([
+      serviceClient.from("orders").select("id", { count: "exact", head: true }).eq("cancelled_by", "customer").gte("created_at", since),
+      serviceClient.from("enquiries").select("id", { count: "exact", head: true }).eq("status", "new"),
+    ]);
+    res.json({
+      products: productRows.count, categories: categoryRows.count, orders: orderRows.count,
+      pendingOrders: pendingRows.count, activeOrders: activeRows.count, paidRevenue, currency: "INR",
+      lowStock: lowStockRows.data,
+      cancelledByCustomer: cancelledRows.error ? 0 : cancelledRows.count,
+      newEnquiries: enquiryRows.error ? 0 : enquiryRows.count,
+    });
   } catch (error) { next(error); }
 });
 
@@ -481,7 +603,7 @@ app.delete("/api/admin/products/:id", requireDatabase, admin, async (req, res, n
 
 app.get("/api/admin/orders", requireDatabase, admin, async (req, res, next) => {
   try {
-    let query = serviceClient.from("orders").select("id, order_number, user_id, status, payment_status, currency, subtotal, shipping_fee, total, shipping_address, created_at, order_items(id, product_name, product_image, quantity, unit_price, line_total)").order("created_at", { ascending: false });
+    let query = serviceClient.from("orders").select("*, profiles(full_name, phone), order_items(id, product_name, product_image, quantity, unit_price, line_total)").order("created_at", { ascending: false });
     if (req.query.status) query = query.eq("status", String(req.query.status));
     const { data, error } = await query;
     if (error) return next(error);
@@ -522,16 +644,150 @@ app.patch("/api/admin/reviews/:id", requireDatabase, admin, async (req, res, nex
 
 app.patch("/api/admin/orders/:id", requireDatabase, admin, async (req, res, next) => {
   const validStatuses = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"];
-  if (!validStatuses.includes(req.body?.status)) return res.status(400).json({ error: `status must be one of: ${validStatuses.join(", ")}.` });
+  const validPaymentStatuses = ["pending", "paid", "failed", "refunded"];
+  const { status, payment_status: paymentStatus, admin_note: adminNote } = req.body || {};
+  if (status === undefined && paymentStatus === undefined && adminNote === undefined) return res.status(400).json({ error: "Provide status, payment_status, or admin_note." });
+  if (adminNote !== undefined && (typeof adminNote !== "string" || adminNote.length > 1000)) return res.status(400).json({ error: "admin_note must be 1000 characters or fewer." });
+  if (status !== undefined && !validStatuses.includes(status)) return res.status(400).json({ error: `status must be one of: ${validStatuses.join(", ")}.` });
+  if (paymentStatus !== undefined && !validPaymentStatuses.includes(paymentStatus)) return res.status(400).json({ error: `payment_status must be one of: ${validPaymentStatuses.join(", ")}.` });
   try {
-    const { data, error } = await serviceClient.rpc("update_order_status", {
-      p_order_id: req.params.id,
-      p_status: req.body.status,
-    });
+    let item = null;
+    if (status !== undefined) {
+      const { data, error } = await serviceClient.rpc("update_order_status", { p_order_id: req.params.id, p_status: status });
+      if (error) return next(error);
+      item = data;
+      if (status === "cancelled") await serviceClient.from("orders").update({ cancelled_by: "admin" }).eq("id", req.params.id).is("cancelled_by", null);
+    }
+    if (adminNote !== undefined) {
+      const { data, error } = await serviceClient.from("orders").update({ admin_note: adminNote.trim() || null })
+        .eq("id", req.params.id).select("id, order_number, status, payment_status, currency, total, admin_note").maybeSingle();
+      if (error) {
+        if (error.code === "42703" || error.code === "PGRST204") return res.status(503).json({ error: "Order notes are not set up. Run migration 202611300001_store_operations.sql in Supabase." });
+        return next(error);
+      }
+      if (!data) return res.status(404).json({ error: "Order not found" });
+      item = { ...(item || {}), ...data };
+    }
+    if (paymentStatus !== undefined) {
+      const { data, error } = await serviceClient.from("orders").update({ payment_status: paymentStatus })
+        .eq("id", req.params.id).select("id, order_number, status, payment_status, currency, total").maybeSingle();
+      if (error) return next(error);
+      if (!data) return res.status(404).json({ error: "Order not found" });
+      item = data;
+    }
+    res.json({ item });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/admin/enquiries", requireDatabase, admin, async (req, res, next) => {
+  try {
+    const { data, error } = await serviceClient.from("enquiries").select("*").order("created_at", { ascending: false }).limit(200);
     if (error) return next(error);
+    res.json({ items: data, count: data.length });
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/admin/enquiries/:id", requireDatabase, admin, async (req, res, next) => {
+  if (!["new", "handled"].includes(req.body?.status)) return res.status(400).json({ error: "status must be new or handled." });
+  try {
+    const { data, error } = await serviceClient.from("enquiries").update({ status: req.body.status }).eq("id", req.params.id).select("*").maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(404).json({ error: "Enquiry not found." });
     res.json({ item: data });
   } catch (error) { next(error); }
 });
+
+function validateCategory(body, { partial = false } = {}) {
+  const { slug, name, image_url: imageUrl, sort_order: sortOrder } = body || {};
+  if (!partial && (typeof slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))) return { error: "slug must contain lowercase letters, numbers, and hyphens." };
+  if ((!partial || name !== undefined) && (typeof name !== "string" || !name.trim() || name.length > 120)) return { error: "name must be 1 to 120 characters." };
+  if (imageUrl !== undefined && imageUrl !== null && (typeof imageUrl !== "string" || !/^https:\/\//.test(imageUrl))) return { error: "image_url must be null or an https URL." };
+  if (sortOrder !== undefined && !Number.isInteger(sortOrder)) return { error: "sort_order must be a whole number." };
+  const value = {};
+  if (!partial) value.slug = slug;
+  if (name !== undefined) value.name = name.trim();
+  if (imageUrl !== undefined) value.image_url = imageUrl ?? "";
+  if (sortOrder !== undefined) value.sort_order = sortOrder;
+  return { value };
+}
+app.locals.validateCategory = validateCategory;
+
+app.post("/api/admin/categories", requireDatabase, admin, async (req, res, next) => {
+  const validated = validateCategory(req.body);
+  if (validated.error) return res.status(400).json({ error: validated.error });
+  try {
+    const { data, error } = await serviceClient.from("categories").insert(validated.value).select("slug, name, image_url, sort_order").single();
+    if (error) return next(error);
+    res.status(201).json({ item: data });
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/admin/categories/:slug", requireDatabase, admin, async (req, res, next) => {
+  const validated = validateCategory(req.body, { partial: true });
+  if (validated.error) return res.status(400).json({ error: validated.error });
+  if (!Object.keys(validated.value).length) return res.status(400).json({ error: "No editable category fields provided." });
+  try {
+    const { data, error } = await serviceClient.from("categories").update(validated.value).eq("slug", req.params.slug).select("slug, name, image_url, sort_order").maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(404).json({ error: "Category not found." });
+    res.json({ item: data });
+  } catch (error) { next(error); }
+});
+
+app.delete("/api/admin/categories/:slug", requireDatabase, admin, async (req, res, next) => {
+  try {
+    const { count, error: countError } = await serviceClient.from("products").select("id", { count: "exact", head: true }).eq("category_slug", req.params.slug);
+    if (countError) return next(countError);
+    if (count) return res.status(409).json({ error: `This category still has ${count} product${count === 1 ? "" : "s"}. Move or delete them first.` });
+    const { data, error } = await serviceClient.from("categories").delete().eq("slug", req.params.slug).select("slug").maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(404).json({ error: "Category not found." });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+app.get("/api/admin/analytics", requireDatabase, admin, async (req, res, next) => {
+  const days = Math.min(Math.max(Number.parseInt(req.query.days, 10) || 30, 7), 90);
+  const since = new Date(Date.now() - days * 86_400_000);
+  try {
+    const { data, error } = await serviceClient.from("orders")
+      .select("id, status, payment_status, total, created_at, order_items(product_name, quantity, line_total)")
+      .gte("created_at", since.toISOString()).order("created_at").limit(5000);
+    if (error) return next(error);
+    res.json(buildAnalytics(data, days, since));
+  } catch (error) { next(error); }
+});
+
+function buildAnalytics(orders, days, since) {
+  const byDay = new Map();
+  for (let index = 0; index < days; index += 1) {
+    byDay.set(new Date(since.getTime() + (index + 1) * 86_400_000).toISOString().slice(0, 10), { orders: 0, revenue: 0 });
+  }
+  const statuses = {};
+  const products = new Map();
+  let revenue = 0, paid = 0, counted = 0;
+  for (const order of orders) {
+    statuses[order.status] = (statuses[order.status] || 0) + 1;
+    if (order.status === "cancelled") continue;
+    counted += 1;
+    revenue += Number(order.total);
+    if (order.payment_status === "paid") paid += Number(order.total);
+    const bucket = byDay.get(order.created_at.slice(0, 10));
+    if (bucket) { bucket.orders += 1; bucket.revenue += Number(order.total); }
+    for (const item of order.order_items || []) {
+      const entry = products.get(item.product_name) || { name: item.product_name, quantity: 0, revenue: 0 };
+      entry.quantity += item.quantity; entry.revenue += Number(item.line_total);
+      products.set(item.product_name, entry);
+    }
+  }
+  return {
+    days, totalOrders: orders.length, activeOrders: counted, revenue, paidRevenue: paid, outstanding: revenue - paid,
+    averageOrder: counted ? revenue / counted : 0, statuses,
+    daily: [...byDay.entries()].map(([date, value]) => ({ date, ...value })),
+    topProducts: [...products.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5),
+  };
+}
+app.locals.buildAnalytics = buildAnalytics;
 
 app.use((req, res) => res.status(404).json({ error: "Route not found." }));
 app.use((error, req, res, next) => {
@@ -551,6 +807,8 @@ app.use((error, req, res, next) => {
       error: "The products.images column is missing. Run migration 202611010001_product_images.sql in Supabase.",
     });
   }
+  if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Request body is not valid JSON." });
+  if (error.type === "entity.too.large") return res.status(413).json({ error: "Request body is too large." });
   if (error.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "Each image must be 2 MB or smaller." });
   if (error.code === "LIMIT_FILE_COUNT" || error.code === "LIMIT_UNEXPECTED_FILE") return res.status(400).json({ error: `Upload up to ${maxImagesPerUpload} images at a time using the files field.` });
   if (error.message === "Only JPG, PNG, and WebP images are allowed.") return res.status(400).json({ error: error.message });

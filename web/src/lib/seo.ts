@@ -10,6 +10,7 @@ export const publicRoutes = {
   privacy: "/privacy-policy",
   terms: "/terms-and-conditions",
   refund: "/refund-policy",
+  shipping: "/shipping-policy",
 } as const;
 
 export const publicSitemapPages = [
@@ -20,6 +21,7 @@ export const publicSitemapPages = [
   { path: publicRoutes.privacy, priority: 0.4 },
   { path: publicRoutes.terms, priority: 0.4 },
   { path: publicRoutes.refund, priority: 0.4 },
+  { path: publicRoutes.shipping, priority: 0.4 },
 ] as const;
 
 export function canonicalMetadata(path: string): Metadata {

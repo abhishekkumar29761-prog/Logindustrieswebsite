@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
@@ -7,13 +8,24 @@ import { ProductDescription } from "@/components/product-description";
 import { ProductGallery } from "@/components/product-gallery";
 import { ProductReviews } from "@/components/product-reviews";
 import { AddToCartButton } from "@/components/add-to-cart-button";
-import { categories } from "@/lib/mock-data";
+import { StockBadge } from "@/components/stock-badge";
+import { StickyBuyBar } from "@/components/sticky-buy-bar";
 import { canonicalMetadata } from "@/lib/seo";
 import { getCatalogProduct, getCatalogProducts } from "@/lib/store-api";
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  return canonicalMetadata(`/product/${encodeURIComponent(slug)}`);
+  const product = await getCatalogProduct(slug);
+  const canonical = `/product/${encodeURIComponent(slug)}`;
+  if (!product) return canonicalMetadata(canonical);
+  const description = (product.description?.replace(/\s+/g, " ").trim() || `${product.name} from LOG Industries.`).slice(0, 160);
+  const image = product.images?.[0] || product.image;
+  return {
+    ...canonicalMetadata(canonical),
+    title: `${product.name} | LOG Industries`,
+    description,
+    openGraph: { type: "website", title: product.name, description, url: canonical, images: image ? [{ url: image }] : undefined },
+  };
 }
 
 export default async function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -24,12 +36,24 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     notFound();
   }
 
-  const categorySlug = categories.find((category) => category.name === product.category)?.slug ?? "";
+  const categorySlug = product.categorySlug ?? "";
   const { items: categoryProducts } = await getCatalogProducts({ category: categorySlug, limit: 12 });
   const relatedProducts = categoryProducts.filter((item) => item.id !== product.id).slice(0, 4);
 
+  const image = product.images?.[0] || product.image;
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description: product.description || undefined,
+    image: image || undefined,
+    category: product.category,
+    brand: { "@type": "Brand", name: "LOG Industries" },
+    ...(product.price != null ? { offers: { "@type": "Offer", priceCurrency: "INR", price: product.price, availability: product.stock != null && product.stock <= 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock", url: `https://www.logindustries.com/product/${product.slug}` } } : {}),
+  };
+
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+    <main className="mx-auto max-w-7xl px-4 py-10 pb-28 sm:px-6 lg:px-8 lg:py-14 lg:pb-14">
       <Link href={`/products?category=${categorySlug}`} className="mb-8 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white px-4 py-2 text-sm font-semibold text-blue-900 transition hover:bg-blue-50">
         <ArrowLeft className="h-4 w-4" /> Back to collection
       </Link>
@@ -37,7 +61,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
       <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
         <ProductGallery images={product.images?.length ? product.images : (product.image ? [product.image] : [])} name={product.name} />
 
-        <div>
+        <div className="lg:sticky lg:top-24 lg:self-start">
           <span className="rounded-full bg-blue-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-800">
             {product.category}
           </span>
@@ -56,9 +80,11 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             )}
           </div>
 
+          <StockBadge product={product} className="mt-4" />
+
           {product.description?.trim() && <ProductDescription description={product.description} />}
 
-          <div className="mt-8 max-w-sm rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
+          <div className="mt-8 max-w-md rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
             <AddToCartButton product={product} />
             {product.price == null && <p className="mt-3 text-xs leading-5 text-slate-600">Add it to your cart to request the current price. Checkout is available once the price is confirmed.</p>}
           </div>
@@ -91,6 +117,8 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           ))}
         </div>
       </div>}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
+      <StickyBuyBar product={product} />
     </main>
   );
 }

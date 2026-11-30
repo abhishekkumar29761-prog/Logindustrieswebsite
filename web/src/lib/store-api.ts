@@ -10,11 +10,13 @@ function normalizeProduct(value: unknown): Product | null {
   const row = value as Record<string, unknown>;
   if ((typeof row.id !== "string" && typeof row.id !== "number") || typeof row.slug !== "string" || typeof row.name !== "string") return null;
 
-  const categoryName = typeof row.category === "string"
+  const categoryName = typeof row.category === "string" && row.category
     ? row.category
     : categories.find((item) => item.slug === row.category_slug)?.name;
-  const categoryRecord = categories.find((item) => item.name === categoryName);
-  if (!categoryName || !categoryRecord) return null;
+  const categorySlug = typeof row.category_slug === "string" && row.category_slug
+    ? row.category_slug
+    : categories.find((item) => item.name === categoryName)?.slug;
+  if (!categoryName || !categorySlug) return null;
 
   const price = row.price == null ? null : Number(row.price);
   const originalPrice = row.originalPrice == null ? null : Number(row.originalPrice);
@@ -34,7 +36,7 @@ function normalizeProduct(value: unknown): Product | null {
     slug: row.slug,
     name: row.name,
     category: categoryName,
-    categorySlug: typeof row.category_slug === "string" ? row.category_slug : categoryRecord.slug,
+    categorySlug,
     price,
     originalPrice,
     image,
@@ -85,5 +87,23 @@ export async function getCatalogProduct(slug: string): Promise<Product | null> {
     return normalizeProduct(result.item) ?? (process.env.NODE_ENV !== "production" ? products.find((product) => product.slug === slug) ?? null : null);
   } catch {
     return process.env.NODE_ENV !== "production" ? products.find((product) => product.slug === slug) ?? null : null;
+  }
+}
+
+export type Category = { slug: string; name: string; image: string };
+
+/** Categories managed in the admin panel, with the built-in list as a fallback. */
+export async function getCategories(): Promise<Category[]> {
+  const fallback = categories.map(({ slug, name, image }) => ({ slug, name, image }));
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/categories`, { next: { revalidate: 60 } });
+    if (!response.ok) return fallback;
+    const result = (await response.json()) as { items?: { slug?: unknown; name?: unknown; image?: unknown }[] };
+    const items = (result.items ?? [])
+      .filter((item): item is { slug: string; name: string; image?: unknown } => typeof item.slug === "string" && typeof item.name === "string")
+      .map((item) => ({ slug: item.slug, name: item.name, image: typeof item.image === "string" ? item.image : "" }));
+    return items.length ? items : fallback;
+  } catch {
+    return fallback;
   }
 }

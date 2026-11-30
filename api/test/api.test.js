@@ -130,3 +130,72 @@ test("API sets security response headers", async () => {
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.equal(response.headers.get("x-powered-by"), null);
 });
+const { readStoreConfig, validateDeliveryAddress, validateEnquiry, normalizePhone } = require("../src/validation");
+
+test("delivery address requires a valid mobile, street, city and PIN code", () => {
+  const good = { phone: "+91 98765 43210", address: "12 Main Road", city: "Delhi", postal_code: "110018" };
+  assert.deepEqual(validateDeliveryAddress(good).value, { phone: "9876543210", address: "12 Main Road", city: "Delhi", postal_code: "110018" });
+  assert.ok(validateDeliveryAddress({ ...good, phone: "12345" }).error);
+  assert.ok(validateDeliveryAddress({ ...good, address: "a" }).error);
+  assert.ok(validateDeliveryAddress({ ...good, city: "" }).error);
+  assert.ok(validateDeliveryAddress({ ...good, postal_code: "11001" }).error);
+  assert.ok(validateDeliveryAddress(null).error);
+  assert.equal(normalizePhone("0000000000"), null);
+});
+
+test("delivery address strips unknown keys and honours the service area", () => {
+  const config = readStoreConfig({ SERVICE_PIN_PREFIXES: "110, 122" });
+  const address = { phone: "9876543210", address: "12 Main Road", city: "Delhi", postal_code: "110018", role: "admin" };
+  assert.equal("role" in validateDeliveryAddress(address, config).value, false);
+  assert.ok(validateDeliveryAddress({ ...address, postal_code: "400001" }, config).error);
+  assert.ok(validateDeliveryAddress({ ...address, postal_code: "122001" }, config).value);
+});
+
+test("enquiries need a name, a message and a way to reply", () => {
+  assert.ok(validateEnquiry({ name: "A", message: "long enough message", phone: "9876543210" }).error);
+  assert.ok(validateEnquiry({ name: "Asha", message: "short" , phone: "9876543210" }).error);
+  assert.ok(validateEnquiry({ name: "Asha", message: "long enough message" }).error);
+  assert.equal(validateEnquiry({ name: "Asha", message: "long enough message", email: "a@b.co" }).value.email, "a@b.co");
+});
+
+test("malformed JSON returns 400 instead of leaking a parser error", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{bad" });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /valid JSON/);
+});
+
+test("new account, order and admin routes reject anonymous callers", async () => {
+  for (const [method, path] of [["GET", "/api/account/orders/abc"], ["POST", "/api/account/orders/abc/cancel"], ["GET", "/api/admin/enquiries"], ["POST", "/api/admin/categories"], ["GET", "/api/admin/analytics"], ["GET", "/api/supabase-status"]]) {
+    const response = await fetch(`${baseUrl}${path}`, { method });
+    assert.ok([401, 503].includes(response.status), `${method} ${path} -> ${response.status}`);
+  }
+});
+
+test("store config is public and reports delivery rules", async () => {
+  const body = await (await fetch(`${baseUrl}/api/store-config`)).json();
+  assert.equal(body.deliveryFee, 0);
+  assert.ok(Array.isArray(body.servicePinPrefixes));
+});
+
+test("category validation enforces slug and name", () => {
+  const { validateCategory } = app.locals;
+  assert.ok(validateCategory({ slug: "Bad Slug", name: "X" }).error);
+  assert.ok(validateCategory({ slug: "ok-slug", name: "" }).error);
+  assert.deepEqual(validateCategory({ slug: "ok-slug", name: " Locks " }).value, { slug: "ok-slug", name: "Locks" });
+});
+
+test("analytics ignore cancelled orders in revenue and rank top products", () => {
+  const since = new Date(Date.now() - 7 * 86_400_000);
+  const day = new Date().toISOString();
+  const result = app.locals.buildAnalytics([
+    { status: "delivered", payment_status: "paid", total: 1000, created_at: day, order_items: [{ product_name: "Lock", quantity: 2, line_total: 1000 }] },
+    { status: "pending", payment_status: "pending", total: 500, created_at: day, order_items: [{ product_name: "Lock", quantity: 1, line_total: 500 }] },
+    { status: "cancelled", payment_status: "pending", total: 9999, created_at: day, order_items: [{ product_name: "Gone", quantity: 9, line_total: 9999 }] },
+  ], 7, since);
+  assert.equal(result.revenue, 1500);
+  assert.equal(result.paidRevenue, 1000);
+  assert.equal(result.outstanding, 500);
+  assert.equal(result.statuses.cancelled, 1);
+  assert.equal(result.topProducts[0].name, "Lock");
+  assert.equal(result.topProducts.length, 1);
+});

@@ -2,78 +2,108 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, Search, ShoppingCart, UserRound, X } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { CartCount } from "@/components/cart-count";
+import { ProductSearch } from "@/components/product-search";
 import { primaryLinks } from "@/lib/site-navigation";
 
+function isActive(pathname: string, href: string) {
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+const iconButton =
+  "inline-flex h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold text-slate-700 transition hover:bg-blue-50 hover:text-blue-900";
+
 export function SiteHeader() {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const [searchPath, setSearchPath] = useState<string | null>(null);
+  const pathname = usePathname();
+  // The menu closes automatically when the route changes.
+  const menuOpen = openPath === pathname;
+  const searchOpen = searchPath === pathname;
 
   return (
     <header className="sticky top-0 z-50 border-b border-blue-100 bg-white/95 shadow-[0_4px_18px_-16px_rgba(16,43,67,0.5)] backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
-        <Link href="/" className="flex items-center gap-3">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-8">
+        <Link href="/" aria-label="LOG Industries home" className="flex shrink-0 items-center rounded-lg">
           <BrandLogo compact />
         </Link>
 
-        <nav aria-label="Main navigation" className="hidden items-center gap-5 lg:flex xl:gap-8">
-          {primaryLinks.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="text-sm font-medium text-slate-600 transition-colors hover:text-blue-800"
-            >
-              {item.label}
-            </Link>
-          ))}
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
+          {primaryLinks.map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`relative rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${active ? "bg-blue-50 font-semibold text-blue-900" : "text-slate-600 hover:bg-slate-50 hover:text-blue-800"}`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <button aria-label="Search products" className="hidden p-2 text-slate-700 transition hover:text-blue-800 sm:inline-flex">
-            <Search className="h-4 w-4" />
+        <div className="flex items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            aria-label={searchOpen ? "Close search" : "Search products"}
+            aria-expanded={searchOpen}
+            onClick={() => { setSearchPath(searchOpen ? null : pathname); setOpenPath(null); }}
+            className={`${iconButton} w-11 ${searchOpen ? "bg-blue-50 text-blue-900" : ""}`}
+          >
+            {searchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
           </button>
-          <Link
-            href="/cart"
-            className="inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-900"
-          >
-            <span className="relative"><ShoppingCart className="h-4 w-4" /><span className="absolute -right-3 -top-2"><CartCount /></span></span>
-            Cart
+          <Link href="/cart" aria-label="Shopping cart" className={`${iconButton} min-w-11 px-3 ${isActive(pathname, "/cart") ? "bg-blue-50 text-blue-900" : ""}`}>
+            <span className="relative inline-flex">
+              <ShoppingCart className="h-5 w-5" />
+              <span className="absolute -right-2.5 -top-2.5"><CartCount /></span>
+            </span>
+            <span className="hidden sm:inline">Cart</span>
           </Link>
-          <Link
-            href="/user"
-            className="inline-flex items-center gap-2 border-l border-blue-100 py-2 pl-4 text-sm font-semibold text-slate-700 transition hover:text-blue-800"
-          >
-            <UserRound className="h-4 w-4" />
-            Profile
+          <Link href="/user" aria-label="Your account" className={`${iconButton} min-w-11 px-3 ${isActive(pathname, "/user") ? "bg-blue-50 text-blue-900" : ""}`}>
+            <UserRound className="h-5 w-5" />
+            <span className="hidden sm:inline">Account</span>
           </Link>
           <button
             type="button"
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={menuOpen}
             aria-controls="mobile-navigation"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex p-2 text-slate-700 transition hover:text-blue-800 lg:hidden"
+            onClick={() => { setOpenPath(menuOpen ? null : pathname); setSearchPath(null); }}
+            className={`${iconButton} w-11 lg:hidden`}
           >
             {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
+      {searchOpen && (
+        <div className="border-t border-blue-100 bg-white px-4 py-3 shadow-lg sm:px-8">
+          <div className="mx-auto max-w-2xl"><ProductSearch autoFocus onNavigate={() => setSearchPath(null)} /></div>
+        </div>
+      )}
       {menuOpen && (
-        <nav id="mobile-navigation" aria-label="Mobile navigation" className="border-t border-blue-100 bg-white px-5 py-3 lg:hidden">
-          <ul className="mx-auto flex max-w-7xl flex-col sm:px-3">
-            {primaryLinks.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={() => setMenuOpen(false)}
-                  className="block border-b border-slate-100 py-3 text-sm font-medium text-slate-700 transition last:border-0 hover:text-blue-800"
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
+        <nav id="mobile-navigation" aria-label="Mobile navigation" className="border-t border-blue-100 bg-white px-4 pb-3 pt-1 shadow-lg lg:hidden">
+          <ul className="mx-auto flex max-w-7xl flex-col sm:px-4">
+            {primaryLinks.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex min-h-12 items-center justify-between border-b border-slate-100 text-base font-medium transition last:border-0 ${active ? "font-semibold text-blue-900" : "text-slate-700 hover:text-blue-800"}`}
+                  >
+                    {item.label}
+                    {active && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-cyan-500" />}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       )}

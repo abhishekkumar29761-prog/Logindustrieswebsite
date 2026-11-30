@@ -3,7 +3,7 @@ import Link from "next/link";
 import { InfoPage } from "@/components/info-page";
 import { canonicalMetadata, publicRoutes } from "@/lib/seo";
 
-export const metadata = canonicalMetadata(publicRoutes.terms);
+export const metadata = { ...canonicalMetadata(publicRoutes.terms), title: "Terms & Conditions | LOG Industries" };
 
 export default function TermsAndConditionsPage() {
   return (

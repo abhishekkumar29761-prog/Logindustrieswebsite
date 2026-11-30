@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ExternalLink, LogOut } from "lucide-react";
@@ -9,7 +9,8 @@ import { BrandLogo } from "@/components/brand-logo";
 import { FloatingContactActions, SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { GoogleReviewsSection } from "@/components/google-reviews-section";
-import { clearAdminToken, getAdminToken } from "@/lib/admin-api";
+import { clearAdminToken, getAdminToken, hasAdminSession, startAdminSessionKeeper, subscribeToAdminAuth } from "@/lib/admin-api";
+import { startCustomerSessionKeeper } from "@/lib/auth-store";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
@@ -17,16 +18,22 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const isAdmin = pathname.startsWith("/admin");
   const isAdminLogin = pathname === "/admin/login";
+  const signedInAdmin = useSyncExternalStore(subscribeToAdminAuth, hasAdminSession, () => false);
+
+  useEffect(() => {
+    const stopCustomer = startCustomerSessionKeeper();
+    const stopAdmin = startAdminSessionKeeper();
+    return () => { stopCustomer(); stopAdmin(); };
+  }, []);
 
   useEffect(() => {
     if (!isAdmin) return;
-    const token = getAdminToken();
-    if (!token && !isAdminLogin) {
+    if (!signedInAdmin && !isAdminLogin) {
       router.replace("/admin/login");
-    } else if (token && isAdminLogin) {
+    } else if (signedInAdmin && isAdminLogin) {
       router.replace("/admin");
     }
-  }, [isAdmin, isAdminLogin, pathname, router]);
+  }, [isAdmin, isAdminLogin, signedInAdmin, router]);
 
   async function signOutAdmin() {
     const token = getAdminToken();
@@ -73,13 +80,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const hideReviews = pathname === "/cart" || pathname.startsWith("/user");
+
   return (
     <div className="flex min-h-screen flex-col bg-white">
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <SiteHeader />
-      <div className="flex-1">{children}</div>
-      <GoogleReviewsSection />
+      <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>
+      {!hideReviews && <GoogleReviewsSection />}
       <SiteFooter />
-      <FloatingContactActions />
+      <FloatingContactActions raised={pathname.startsWith("/product/")} />
     </div>
   );
 }

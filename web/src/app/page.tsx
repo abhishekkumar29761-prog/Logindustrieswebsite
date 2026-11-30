@@ -4,17 +4,17 @@ import { ArrowRight, Boxes, Headphones, PackageSearch } from "lucide-react";
 import { CategoryCarousel } from "@/components/category-carousel";
 import { FeaturedProductCarousel } from "@/components/featured-product-carousel";
 import { ProductCard } from "@/components/product-card";
-import { categories } from "@/lib/mock-data";
-import { getCatalogProducts } from "@/lib/store-api";
+import { getCatalogProducts, getCategories } from "@/lib/store-api";
 import { canonicalMetadata, publicRoutes } from "@/lib/seo";
 
 export const metadata = canonicalMetadata(publicRoutes.home);
 
 export default async function HomePage() {
   const { items: products } = await getCatalogProducts({ limit: 12 });
+  const categories = await getCategories();
   const categoriesWithImages = categories.map((category) => ({
     ...category,
-    image: products.find((product) => product.categorySlug === category.slug && product.image)?.image
+    image: category.image || products.find((product) => product.categorySlug === category.slug && product.image)?.image
       || products.find((product) => product.categorySlug === category.slug)?.images?.[0]
       || "",
   }));
@@ -54,8 +54,8 @@ export default async function HomePage() {
       <section className="mx-auto max-w-7xl px-5 py-14 sm:px-8 lg:py-20">
         <div className="relative mb-9 flex justify-center">
           <div className="text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-800 sm:text-sm">Explore collections</p>
-            <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#101c2c] sm:text-4xl lg:text-5xl">Shop by category</h2>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-800">Explore collections</p>
+            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-[#101c2c] sm:text-3xl lg:text-4xl">Shop by category</h2>
             <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-slate-600 sm:text-base">Find the right solution for your home, business, and everyday needs.</p>
           </div>
           <Link href="/products" className="absolute right-0 top-1/2 hidden -translate-y-1/2 items-center gap-1 text-sm font-semibold text-blue-900 transition hover:text-blue-700 lg:inline-flex">
@@ -70,7 +70,7 @@ export default async function HomePage() {
           <div className="mb-7 flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-800">Shop the LOG Industries range</p>
-              <h2 className="mt-2 text-2xl font-bold text-[#101c2c] sm:text-3xl">All products</h2>
+              <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-[#101c2c] sm:text-3xl lg:text-4xl">All products</h2>
             </div>
             <Link href="/products" className="inline-flex items-center gap-1 text-sm font-semibold text-blue-900 transition hover:text-blue-700">
               View all <ArrowRight className="h-4 w-4" />
@@ -89,7 +89,7 @@ export default async function HomePage() {
       <section className="mx-auto grid max-w-7xl gap-8 px-5 py-12 sm:px-8 md:grid-cols-3 lg:py-16">
         <div className="flex gap-4 border-b border-slate-200 pb-6 md:border-b-0 md:border-r md:pb-0 md:pr-6">
           <Boxes className="mt-0.5 h-5 w-5 shrink-0 text-blue-800" />
-          <div><h3 className="text-sm font-bold">Four product categories</h3><p className="mt-1 text-sm leading-6 text-slate-600">Browse water controllers, sanitizer dispensers, smart locks, and door closers.</p></div>
+          <div><h3 className="text-sm font-bold">{categories.length} product collections</h3><p className="mt-1 text-sm leading-6 text-slate-600">Browse {categories.slice(0, 4).map((category) => category.name.toLowerCase()).join(", ")}.</p></div>
         </div>
         <div className="flex gap-4 border-b border-slate-200 pb-6 md:border-b-0 md:border-r md:pb-0 md:pr-6">
           <PackageSearch className="mt-0.5 h-5 w-5 shrink-0 text-blue-800" />

@@ -1,10 +1,25 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Plus, Save, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Save, Search, Trash2, X } from "lucide-react";
 
 import { adminRequest, getAdminToken, getServerAdminToken, subscribeToAdminAuth } from "@/lib/admin-api";
-import { categories, products as previewProducts, type Product } from "@/lib/mock-data";
+import { getApiBaseUrl } from "@/lib/api-url";
+import { categories as fallbackCategories, products as previewProducts, type Product } from "@/lib/mock-data";
+
+type CategoryOption = { slug: string; name: string };
+
+function useCategoryOptions() {
+  const [options, setOptions] = useState<CategoryOption[]>(fallbackCategories);
+  useEffect(() => {
+    let active = true;
+    fetch(`${getApiBaseUrl()}/api/categories`).then((response) => response.json()).then((body) => {
+      if (active && Array.isArray(body.items) && body.items.length) setOptions(body.items);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return options;
+}
 import { ProductPhoto } from "@/components/product-photo";
 
 type ProductResponse = { items: Product[]; count: number };
@@ -41,7 +56,9 @@ function ProductEditorForm({
 }) {
   const [name, setName] = useState(product?.name ?? "");
   const [slug, setSlug] = useState(product?.slug ?? "");
-  const [categorySlug, setCategorySlug] = useState(product?.categorySlug ?? categories[0].slug);
+  const categories = useCategoryOptions();
+  const [chosenCategory, setCategorySlug] = useState(product?.categorySlug ?? "");
+  const categorySlug = categories.some((category) => category.slug === chosenCategory) ? chosenCategory : categories[0]?.slug ?? "";
   const [images, setImages] = useState<string[]>(product?.images?.length ? product.images : (product?.image ? [product.image] : []));
   const [pendingImageDeletes, setPendingImageDeletes] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -134,7 +151,7 @@ function ProductEditorForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
       <label className="text-xs font-semibold text-slate-600">Product name
         <input
           name="name"
@@ -147,28 +164,28 @@ function ProductEditorForm({
           }}
           required
           maxLength={200}
-          className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900"
+          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm"
         />
       </label>
       <label className="text-xs font-semibold text-slate-600">Slug
-        <input name="slug" value={slug} onChange={(event) => setSlug(event.currentTarget.value)} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900" />
+        <input name="slug" value={slug} onChange={(event) => setSlug(event.currentTarget.value)} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
       <label className="text-xs font-semibold text-slate-600">Category
-        <select name="category_slug" value={categorySlug} onChange={(event) => setCategorySlug(event.currentTarget.value)} required className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900">
+        <select name="category_slug" value={categorySlug} onChange={(event) => setCategorySlug(event.currentTarget.value)} required className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm">
           {categories.map((category) => <option key={category.slug} value={category.slug}>{category.name}</option>)}
         </select>
       </label>
       <label className="text-xs font-semibold text-slate-600">Price (blank = quote)
-        <input name="price" type="number" min="0" step="0.01" defaultValue={product?.price ?? ""} className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900" />
+        <input name="price" type="number" min="0" step="0.01" defaultValue={product?.price ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
       <label className="text-xs font-semibold text-slate-600">Original price
-        <input name="original_price" type="number" min="0" step="0.01" defaultValue={product?.originalPrice ?? ""} className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900" />
+        <input name="original_price" type="number" min="0" step="0.01" defaultValue={product?.originalPrice ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
       <label className="text-xs font-semibold text-slate-600">Stock
-        <input name="stock" type="number" min="0" step="1" defaultValue={product?.stock ?? ""} className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900" />
+        <input name="stock" type="number" min="0" step="1" defaultValue={product?.stock ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
       <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Description
-        <textarea name="description" rows={3} maxLength={10000} defaultValue={product?.description ?? ""} className="mt-1.5 w-full border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900" />
+        <textarea name="description" rows={3} maxLength={10000} defaultValue={product?.description ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
 
       <fieldset className="sm:col-span-2">
@@ -199,10 +216,10 @@ function ProductEditorForm({
         Active on storefront
       </label>
       <div className="flex flex-wrap gap-2 sm:col-span-2">
-        <button disabled={saving || uploading} className="inline-flex min-h-10 items-center justify-center gap-2 bg-cyan-800 px-4 text-sm font-semibold text-white hover:bg-cyan-900 disabled:opacity-60">
+        <button disabled={saving || uploading} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#102b43] px-5 text-sm font-semibold text-white transition hover:bg-blue-900 disabled:opacity-60">
           <Save className="h-4 w-4" />{saving ? "Saving..." : product ? "Save changes" : "Create product"}
         </button>
-        {onCancel && <button type="button" onClick={onCancel} className="min-h-10 border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>}
+        {onCancel && <button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-slate-300 px-5 text-sm font-semibold text-slate-700">Cancel</button>}
       </div>
     </form>
   );
@@ -214,6 +231,9 @@ export function AdminProductManager() {
   const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
+  const [query, setQuery] = useState("");
+  const visibleItems = items.filter((product) => !query.trim() || `${product.name} ${product.category}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   async function reload(accessToken: string) {
     const data = await adminRequest<ProductResponse>("/api/admin/products", accessToken);
@@ -248,35 +268,49 @@ export function AdminProductManager() {
   }
 
   return (
-    <section className="border border-slate-200 bg-white p-5 sm:p-6">
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-slate-950">{live ? "Product catalog" : "Catalog preview"}</h2>
           <p className="mt-1 text-sm text-slate-500">{live ? `${items.length} products from the connected database.` : "Preview only until admin sign-in and Supabase are configured."}</p>
         </div>
-        {token && <button type="button" onClick={() => setShowCreate((current) => !current)} className="inline-flex min-h-10 items-center gap-2 bg-[#102b43] px-4 text-sm font-semibold text-white hover:bg-cyan-900">
+        {token && <button type="button" onClick={() => setShowCreate((current) => !current)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#102b43] px-4 text-sm font-semibold text-white transition hover:bg-blue-900">
           {showCreate ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{showCreate ? "Close" : "Add product"}
         </button>}
       </div>
 
-      {error && <p role="alert" className="mb-5 border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
+      <label className="relative mb-5 block">
+        <span className="sr-only">Search products</span>
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" className="min-h-11 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200" />
+      </label>
+
+      {error && <p role="alert" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
       {showCreate && token && <div className="mb-6">
         <ProductEditorForm token={token} onSaved={async () => { setShowCreate(false); await reload(token); }} onCancel={() => setShowCreate(false)} onError={setError} />
       </div>}
 
-      {!items.length ? <p className="border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">No products in the catalog.</p> : <div className="divide-y divide-slate-200">
-        {items.map((product) => <div key={product.id} className="py-4">
+      {!visibleItems.length ? <p className="rounded-lg border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">No products in the catalog.</p> : <div className="divide-y divide-slate-200">
+        {visibleItems.map((product) => <div key={product.id} className="py-4">
           {token ? <div>
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <ProductPhoto src={product.images?.[0] || product.image} alt="" width={56} height={56} className="h-14 w-14 shrink-0 bg-slate-100 object-contain p-1" />
-                <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
+                <ProductPhoto src={product.images?.[0] || product.image} alt="" width={56} height={56} className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-contain p-1" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{product.category} · {product.price != null ? `₹${product.price.toLocaleString("en-IN")}` : "Price on request"} · {product.active === false ? "Hidden" : "Live"}{product.stock != null ? ` · ${product.stock} in stock` : ""}</p>
+                </div>
               </div>
-              <button type="button" onClick={() => void deleteProduct(product)} aria-label={`Permanently delete ${product.name}`} className="inline-flex h-9 items-center gap-1 border border-red-200 px-2 text-xs font-semibold text-red-700 hover:bg-red-50">
-                <Trash2 className="h-3.5 w-3.5" />Delete
-              </button>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" onClick={() => setEditingId(editingId === product.id ? null : product.id)} aria-expanded={editingId === product.id} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                  {editingId === product.id ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}{editingId === product.id ? "Close" : "Edit"}
+                </button>
+                <button type="button" onClick={() => void deleteProduct(product)} aria-label={`Permanently delete ${product.name}`} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition hover:bg-red-50">
+                  <Trash2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Delete</span>
+                </button>
+              </div>
             </div>
-            <ProductEditorForm key={product.id} token={token} product={product} onSaved={() => reload(token)} onError={setError} />
+            {editingId === product.id && <div className="mt-3"><ProductEditorForm key={product.id} token={token} product={product} onSaved={async () => { await reload(token); setEditingId(null); }} onCancel={() => setEditingId(null)} onError={setError} /></div>}
           </div> : <div className="flex items-center gap-3">
             <ProductPhoto src={product.image} alt="" width={56} height={56} className="h-14 w-14 shrink-0 bg-slate-100 object-contain p-1" />
             <div><p className="text-sm font-semibold text-slate-900">{product.name}</p><p className="text-xs text-slate-500">{product.category} · {product.active === false ? "Inactive" : "Active"}</p></div>

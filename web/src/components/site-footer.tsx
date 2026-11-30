@@ -67,7 +67,7 @@ export function SiteFooter() {
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-5 text-xs text-slate-300/70 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <p>© {new Date().getFullYear()} LOG Industries. All rights reserved.</p>
           <nav aria-label="Legal links" className="flex flex-wrap gap-x-5 gap-y-2">
-            {quickLinks.slice(3, 6).map((item) => (
+            {quickLinks.slice(3, 7).map((item) => (
               <Link key={item.href} href={item.href} className="transition-colors hover:text-cyan-200 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-200">{item.label}</Link>
             ))}
           </nav>
@@ -77,9 +77,9 @@ export function SiteFooter() {
   );
 }
 
-export function FloatingContactActions() {
+export function FloatingContactActions({ raised = false }: { raised?: boolean }) {
   return (
-    <div className="fixed bottom-6 right-5 z-50 flex flex-col gap-3 sm:bottom-8 sm:right-8">
+    <div className={`fixed right-4 z-40 ${raised ? "bottom-24 sm:bottom-24 lg:bottom-8" : "bottom-4 sm:bottom-8"} flex flex-col gap-3 sm:right-8`}>
       <a
         href="tel:+919910252510"
         aria-label="Call LOG Industries at +91 99102 52510"

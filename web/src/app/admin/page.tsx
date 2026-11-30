@@ -11,7 +11,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[210px_minmax(0,1fr)]">
         <AdminSidebar />
 
         <AdminOverviewData />

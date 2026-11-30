@@ -9,7 +9,7 @@ export default function AdminProductsPage() {
         <h1 className="mt-2 text-3xl font-bold text-slate-950">Products</h1>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[210px_minmax(0,1fr)]">
         <AdminSidebar />
 
         <AdminProductManager />
