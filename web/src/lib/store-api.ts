@@ -5,6 +5,11 @@ export type ProductPage = { items: Product[]; count: number; page: number; limit
 type ProductResponse = { item: Product };
 export type CatalogQuery = { category?: string; q?: string; page?: number; limit?: number };
 
+function normalizeAddon(value: unknown): Product["addon"] {
+  const addon = value as { name?: unknown; price?: unknown } | null | undefined;
+  return typeof addon?.name === "string" && typeof addon.price === "number" ? { name: addon.name, price: addon.price } : null;
+}
+
 function normalizeProduct(value: unknown): Product | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
@@ -47,6 +52,8 @@ function normalizeProduct(value: unknown): Product | null {
       ? row.faqs.filter((item): item is { question: string; answer: string } => typeof item?.question === "string" && typeof item?.answer === "string")
       : [],
     stock: typeof row.stock === "number" ? row.stock : null,
+    availability: row.availability === "coming_soon" || row.availability === "sold_out" ? row.availability : "available",
+    addon: normalizeAddon(row.addon),
     active: typeof row.active === "boolean" ? row.active : true,
   };
 }

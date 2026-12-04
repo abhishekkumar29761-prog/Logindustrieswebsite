@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus, Save, Search, Trash2, X } from "lucide-react";
 
 import { adminRequest, getAdminToken, getServerAdminToken, subscribeToAdminAuth } from "@/lib/admin-api";
@@ -62,6 +62,8 @@ function ProductEditorForm({
   const [images, setImages] = useState<string[]>(product?.images?.length ? product.images : (product?.image ? [product.image] : []));
   const [pendingImageDeletes, setPendingImageDeletes] = useState<string[]>([]);
   const [faqs, setFaqs] = useState(() => (product?.faqs ?? []).map((faq, index) => ({ ...faq, key: String(index) })));
+  const [availability, setAvailability] = useState(product?.availability ?? "available");
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -114,6 +116,14 @@ function ProductEditorForm({
     setFaqs((current) => current.map((faq) => faq.key === key ? { ...faq, [field]: value } : faq));
   }
 
+  function insertInDescription(marker: string) {
+    const field = descriptionRef.current;
+    if (!field) return;
+    const before = field.value.slice(0, field.selectionStart);
+    field.setRangeText(`${before && !before.endsWith("\n") ? "\n" : ""}${marker}`, field.selectionStart, field.selectionEnd, "end");
+    field.focus();
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -122,6 +132,8 @@ function ProductEditorForm({
     const originalPriceValue = String(form.get("original_price") || "").trim();
     const stockValue = String(form.get("stock") || "").trim();
     const tagline = String(form.get("tagline") || "").trim();
+    const addonName = String(form.get("addon_name") || "").trim();
+    const addonPrice = String(form.get("addon_price") || "").trim();
     const payload = {
       name: name.trim(),
       slug: slug.trim(),
@@ -132,6 +144,8 @@ function ProductEditorForm({
       description: String(form.get("description") || "").trim(),
       is_active: form.get("is_active") === "on",
       images,
+      ...(availability !== "available" || (product?.availability ?? "available") !== "available" ? { availability } : {}),
+      ...(addonName || addonPrice || product?.addon ? { addon_name: addonName, addon_price: addonPrice ? Number(addonPrice) : null } : {}),
       // Sent only when there is something to save or clear, so other edits work before the migration is run.
       ...(tagline || product?.tagline ? { tagline } : {}),
       ...(faqs.length || product?.faqs?.length ? { faqs: faqs.map(({ question, answer }) => ({ question, answer })) } : {}),
@@ -196,9 +210,30 @@ function ProductEditorForm({
       <label className="text-xs font-semibold text-slate-600">Stock
         <input name="stock" type="number" min="0" step="1" defaultValue={product?.stock ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
-      <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Description
-        <textarea name="description" rows={3} maxLength={10000} defaultValue={product?.description ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+      <fieldset className="sm:col-span-2">
+        <legend className="mb-1.5 text-xs font-semibold text-slate-600">Stock status</legend>
+        <div className="flex flex-wrap gap-2">
+          {([["available", "Available"], ["coming_soon", "Coming soon"], ["sold_out", "Sold out"]] as const).map(([value, label]) =>
+            <button key={value} type="button" aria-pressed={availability === value} onClick={() => setAvailability(value)} className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${availability === value ? "border-[#102b43] bg-[#102b43] text-white" : "border-slate-300 bg-white text-slate-700"}`}>{label}</button>)}
+        </div>
+      </fieldset>
+      <label className="text-xs font-semibold text-slate-600">Add-on name (optional, e.g. Electric Lock)
+        <input name="addon_name" maxLength={100} defaultValue={product?.addon?.name ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
+      <label className="text-xs font-semibold text-slate-600">Add-on extra price (₹)
+        <input name="addon_price" type="number" min="0" step="0.01" defaultValue={product?.addon?.price ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+      </label>
+      <div className="sm:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor={`description-${product?.id ?? "new"}`} className="text-xs font-semibold text-slate-600">Description</label>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => insertInDescription("## ")} className="min-h-8 border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700">+ Heading</button>
+            <button type="button" onClick={() => insertInDescription("- ")} className="min-h-8 border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700">+ Bullet</button>
+          </div>
+        </div>
+        <textarea ref={descriptionRef} id={`description-${product?.id ?? "new"}`} name="description" rows={10} maxLength={10000} defaultValue={product?.description ?? ""} placeholder={"## Key features\n- Automatic motor control\n- Easy installation\n\n## About\nShort description here."} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+        <p className="mt-1 text-xs text-slate-500">Start a line with ## for a section heading, or - for a bullet point.</p>
+      </div>
 
       <fieldset className="sm:col-span-2">
         <legend className="mb-2 text-xs font-semibold text-slate-600">FAQs (optional)</legend>
@@ -331,7 +366,7 @@ export function AdminProductManager() {
                 <ProductPhoto src={product.images?.[0] || product.image} alt="" width={56} height={56} className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-contain p-1" />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-900">{product.name}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{product.category} · {product.price != null ? `₹${product.price.toLocaleString("en-IN")}` : "Price on request"} · {product.active === false ? "Hidden" : "Live"}{product.stock != null ? ` · ${product.stock} in stock` : ""}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{product.category} · {product.price != null ? `₹${product.price.toLocaleString("en-IN")}` : "Price on request"} · {product.active === false ? "Hidden" : "Live"}{product.stock != null ? ` · ${product.stock} in stock` : ""}{product.availability === "coming_soon" ? " · Coming soon" : product.availability === "sold_out" ? " · Sold out" : ""}</p>
                 </div>
               </div>
               <div className="flex shrink-0 gap-2">

@@ -4,6 +4,7 @@ import { BadgePercent } from "lucide-react";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { ProductPhoto } from "@/components/product-photo";
 import { StockBadge } from "@/components/stock-badge";
+import { unavailableLabel } from "@/lib/availability";
 import type { Product } from "@/lib/mock-data";
 
 export function ProductCard({ product }: { product: Product }) {
@@ -38,7 +39,7 @@ export function ProductCard({ product }: { product: Product }) {
           </Link>
         </h3>
 
-        {product.stock != null && product.stock <= 5 && <StockBadge product={product} className="mb-2" />}
+        {(unavailableLabel(product) || (product.stock != null && product.stock <= 5)) && <StockBadge product={product} className="mb-2" />}
 
         <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
           <div className="min-w-0">
@@ -54,7 +55,9 @@ export function ProductCard({ product }: { product: Product }) {
             )}
           </div>
           <div className="relative z-10">
-            <AddToCartButton product={product} compact />
+            {product.addon && !unavailableLabel(product)
+              ? <Link href={href} className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-[#102b43] bg-[#102b43] px-4 text-sm font-semibold text-white transition hover:bg-blue-900">Options</Link>
+              : <AddToCartButton product={product} compact />}
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
 
 import { ProductCard } from "@/components/product-card";
+import { AddonOptions, AddonProvider, ProductPrice } from "@/components/addon-choice";
 import { ProductDescription } from "@/components/product-description";
 import { ProductFaqs } from "@/components/product-faqs";
 import { ProductGallery } from "@/components/product-gallery";
@@ -11,6 +12,8 @@ import { ProductReviews } from "@/components/product-reviews";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { StockBadge } from "@/components/stock-badge";
 import { StickyBuyBar } from "@/components/sticky-buy-bar";
+import { unavailableLabel } from "@/lib/availability";
+import { plainDescription } from "@/lib/description";
 import { canonicalMetadata } from "@/lib/seo";
 import { getCatalogProduct, getCatalogProducts } from "@/lib/store-api";
 
@@ -19,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const product = await getCatalogProduct(slug);
   const canonical = `/product/${encodeURIComponent(slug)}`;
   if (!product) return canonicalMetadata(canonical);
-  const description = (product.description?.replace(/\s+/g, " ").trim() || `${product.name} from LOG Industries.`).slice(0, 160);
+  const description = (plainDescription(product.description ?? "").replace(/\s+/g, " ").trim() || `${product.name} from LOG Industries.`).slice(0, 160);
   const image = product.images?.[0] || product.image;
   return {
     ...canonicalMetadata(canonical),
@@ -46,14 +49,15 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    description: product.description || undefined,
+    description: plainDescription(product.description ?? "") || undefined,
     image: image || undefined,
     category: product.category,
     brand: { "@type": "Brand", name: "LOG Industries" },
-    ...(product.price != null ? { offers: { "@type": "Offer", priceCurrency: "INR", price: product.price, availability: product.stock != null && product.stock <= 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock", url: `https://www.logindustries.com/product/${product.slug}` } } : {}),
+    ...(product.price != null ? { offers: { "@type": "Offer", priceCurrency: "INR", price: product.price, availability: product.availability === "coming_soon" ? "https://schema.org/PreOrder" : unavailableLabel(product) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock", url: `https://www.logindustries.com/product/${product.slug}` } } : {}),
   };
 
   return (
+    <AddonProvider key={product.slug}>
     <main className="mx-auto max-w-7xl px-4 py-10 pb-28 sm:px-6 lg:px-8 lg:py-14 lg:pb-14">
       <Link href={`/products?category=${categorySlug}`} className="mb-8 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white px-4 py-2 text-sm font-semibold text-blue-900 transition hover:bg-blue-50">
         <ArrowLeft className="h-4 w-4" /> Back to collection
@@ -70,19 +74,12 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           {product.tagline && <p className="mt-2 text-sm leading-6 text-slate-500">{product.tagline}</p>}
 
           <div className="mt-6 flex items-end gap-3">
-            {product.price != null ? (
-              <>
-                <span className="text-4xl font-black text-[#102b43]">₹{product.price.toLocaleString("en-IN")}</span>
-                {product.originalPrice != null && (
-                  <span className="text-lg text-slate-400 line-through">₹{product.originalPrice.toLocaleString("en-IN")}</span>
-                )}
-              </>
-            ) : (
-              <span className="text-2xl font-bold text-blue-900">Price on request</span>
-            )}
+            <ProductPrice product={product} />
           </div>
 
           <StockBadge product={product} className="mt-4" />
+
+          <AddonOptions product={product} />
 
           {product.description?.trim() && <ProductDescription description={product.description} />}
           {!!product.faqs?.length && <ProductFaqs faqs={product.faqs} />}
@@ -123,5 +120,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <StickyBuyBar product={product} />
     </main>
+    </AddonProvider>
   );
 }

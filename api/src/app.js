@@ -113,6 +113,18 @@ function validateProductExtras(input) {
       value.faqs.push({ question, answer });
     }
   }
+  const { availability, addon_name: addonName, addon_price: addonPrice } = input || {};
+  if (availability !== undefined) {
+    if (!["available", "coming_soon", "sold_out"].includes(availability)) return { error: "availability must be available, coming_soon, or sold_out." };
+    value.availability = availability;
+  }
+  if (addonName !== undefined || addonPrice !== undefined) {
+    const name = typeof addonName === "string" ? addonName.trim() : "";
+    const hasPrice = typeof addonPrice === "number" && Number.isFinite(addonPrice) && addonPrice >= 0;
+    if (!name && (addonPrice === null || addonPrice === undefined)) Object.assign(value, { addon_name: null, addon_price: null });
+    else if (!name || name.length > 100 || !hasPrice) return { error: "An add-on needs both a name (up to 100 characters) and an extra price." };
+    else Object.assign(value, { addon_name: name, addon_price: addonPrice });
+  }
   return { value };
 }
 app.locals.validateProductExtras = validateProductExtras;
@@ -157,6 +169,8 @@ function toProduct(row) {
     tagline: row.tagline || "",
     faqs: Array.isArray(row.faqs) ? row.faqs : [],
     stock: row.stock,
+    availability: row.availability || "available",
+    addon: row.addon_name && row.addon_price != null ? { name: row.addon_name, price: Number(row.addon_price) } : null,
     active: row.is_active,
   };
 }
@@ -284,6 +298,25 @@ app.post("/api/auth/reset-password", authLimiter, requireDatabase, async (req, r
     const { error: updateError } = await serviceClient.auth.admin.updateUserById(data.user.id, { password: req.body.password });
     if (updateError) return next(updateError);
     res.json({ message: "Password updated. You can now sign in." });
+  } catch (error) { next(error); }
+});
+
+// Gives the storefront the Supabase address that starts "Continue with Google".
+app.get("/api/auth/google", authLimiter, requireDatabase, async (req, res, next) => {
+  const origin = req.get("origin");
+  const redirectOrigin = origin && (allowedOrigins.has(origin) || /^http:\/\/localhost:\d+$/.test(origin)) ? origin : siteBaseUrl();
+  try {
+    // Without this check a disabled provider would leave the customer on a raw JSON error page.
+    const settings = await fetch(new URL("/auth/v1/settings", process.env.SUPABASE_URL), { headers: { apikey: process.env.SUPABASE_ANON_KEY } });
+    if (!settings.ok || !(await settings.json()).external?.google) {
+      return res.status(503).json({ error: "Google sign-in is not available yet. Please use your email and password." });
+    }
+    const { data, error } = await authClient.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${redirectOrigin}/user`, skipBrowserRedirect: true },
+    });
+    if (error) return next(error);
+    res.json({ url: data.url });
   } catch (error) { next(error); }
 });
 
@@ -471,13 +504,16 @@ app.post("/api/account/orders", requireDatabase, customer, async (req, res, next
     if (!item || typeof item.product_id !== "string" || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 100) {
       return res.status(400).json({ error: "Each item requires product_id and quantity from 1 to 100." });
     }
-    cleanItems.push({ product_id: item.product_id, quantity: item.quantity });
+    cleanItems.push({ product_id: item.product_id, quantity: item.quantity, with_addon: item.with_addon === true });
   }
   try {
     if (config.minOrder > 0) {
-      const { data: priced, error: priceError } = await serviceClient.from("products").select("id, price").in("id", cleanItems.map((item) => item.product_id));
+      const { data: priced, error: priceError } = await serviceClient.from("products").select("*").in("id", cleanItems.map((item) => item.product_id));
       if (priceError) return next(priceError);
-      const subtotal = cleanItems.reduce((sum, item) => sum + Number(priced.find((row) => row.id === item.product_id)?.price ?? 0) * item.quantity, 0);
+      const subtotal = cleanItems.reduce((sum, item) => {
+        const row = priced.find((candidate) => candidate.id === item.product_id);
+        return sum + (Number(row?.price ?? 0) + (item.with_addon ? Number(row?.addon_price ?? 0) : 0)) * item.quantity;
+      }, 0);
       if (subtotal < config.minOrder) return res.status(400).json({ error: `Minimum order value for home delivery is ₹${config.minOrder.toLocaleString("en-IN")}.` });
     }
     const { data, error } = await serviceClient.rpc("place_order", {
@@ -622,7 +658,7 @@ app.post("/api/admin/products", requireDatabase, admin, async (req, res, next) =
 });
 
 app.patch("/api/admin/products/:id", requireDatabase, admin, async (req, res, next) => {
-  const fields = ["slug", "name", "category_slug", "price", "original_price", "image_url", "images", "description", "stock", "is_active", "tagline", "faqs"];
+  const fields = ["slug", "name", "category_slug", "price", "original_price", "image_url", "images", "description", "stock", "is_active", "tagline", "faqs", "availability", "addon_name", "addon_price"];
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => fields.includes(key)));
   if (!Object.keys(patch).length) return res.status(400).json({ error: "No editable product fields provided." });
   if (patch.slug !== undefined && (typeof patch.slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(patch.slug))) return res.status(400).json({ error: "slug must contain lowercase letters, numbers, and hyphens." });
@@ -894,6 +930,12 @@ app.use((error, req, res, next) => {
       && /(does not exist|not found|schema cache|could not find)/i.test(errorDetails)) {
     return res.status(503).json({
       error: "The products.images column is missing. Run migration 202611010001_product_images.sql in Supabase.",
+    });
+  }
+  if ((error.code === "42703" || error.code === "PGRST204")
+      && /\b(availability|addon_name|addon_price)\b/i.test(errorDetails)) {
+    return res.status(503).json({
+      error: "Stock status and add-ons are not set up. Run migration 202612040002_product_availability_addon.sql in Supabase.",
     });
   }
   if ((error.code === "42703" || error.code === "PGRST204")

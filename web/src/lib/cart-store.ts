@@ -1,4 +1,7 @@
-export type CartLine = { productId: string; quantity: number };
+export type CartLine = { productId: string; quantity: number; withAddon?: boolean };
+
+// The same product with and without its add-on are separate cart lines.
+const isLine = (line: CartLine, productId: string, withAddon: boolean) => line.productId === productId && Boolean(line.withAddon) === withAddon;
 
 const cartStorageKey = "log-industries-cart";
 const cartChangeEvent = "log-industries-cart-change";
@@ -39,28 +42,27 @@ export function writeCart(lines: CartLine[]) {
   window.dispatchEvent(new Event(cartChangeEvent));
 }
 
-export function addCartItem(productId: string | number) {
+export function addCartItem(productId: string | number, withAddon = false) {
   const normalizedId = String(productId);
   const lines = parseCart(getCartSnapshot());
-  const existing = lines.find((line) => line.productId === normalizedId);
-  if (existing) {
-    writeCart(lines.map((line) => line.productId === normalizedId
+  if (lines.some((line) => isLine(line, normalizedId, withAddon))) {
+    writeCart(lines.map((line) => isLine(line, normalizedId, withAddon)
       ? { ...line, quantity: Math.min(line.quantity + 1, 99) }
       : line));
     return;
   }
-  writeCart([...lines, { productId: normalizedId, quantity: 1 }]);
+  writeCart([...lines, { productId: normalizedId, quantity: 1, ...(withAddon ? { withAddon } : {}) }]);
 }
 
-export function setCartQuantity(productId: string, quantity: number) {
+export function setCartQuantity(productId: string, quantity: number, withAddon = false) {
   const lines = parseCart(getCartSnapshot());
   writeCart(quantity <= 0
-    ? lines.filter((line) => line.productId !== productId)
-    : lines.map((line) => line.productId === productId ? { ...line, quantity: Math.min(quantity, 99) } : line));
+    ? lines.filter((line) => !isLine(line, productId, withAddon))
+    : lines.map((line) => isLine(line, productId, withAddon) ? { ...line, quantity: Math.min(quantity, 99) } : line));
 }
 
-export function removeCartItem(productId: string) {
-  setCartQuantity(productId, 0);
+export function removeCartItem(productId: string, withAddon = false) {
+  setCartQuantity(productId, 0, withAddon);
 }
 
 export function clearCart() {

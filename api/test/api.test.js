@@ -128,6 +128,21 @@ test("product tagline and FAQs are optional, trimmed and validated", () => {
   assert.match(validateProductExtras({ faqs: "nope" }).error, /faqs/);
 });
 
+test("Google sign-in fails closed when Supabase is not configured", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/google`);
+  assert.equal(response.status, 503);
+});
+
+test("stock status and add-on are validated", () => {
+  const { validateProductExtras } = app.locals;
+  assert.deepEqual(validateProductExtras({ availability: "coming_soon" }).value, { availability: "coming_soon" });
+  assert.ok(validateProductExtras({ availability: "later" }).error);
+  assert.deepEqual(validateProductExtras({ addon_name: " Electric lock ", addon_price: 1500 }).value, { addon_name: "Electric lock", addon_price: 1500 });
+  assert.deepEqual(validateProductExtras({ addon_name: "", addon_price: null }).value, { addon_name: null, addon_price: null });
+  assert.ok(validateProductExtras({ addon_name: "Electric lock", addon_price: null }).error);
+  assert.ok(validateProductExtras({ addon_name: "Electric lock", addon_price: -1 }).error);
+});
+
 test("unknown API paths return a JSON 404", async () => {
   const response = await fetch(`${baseUrl}/api/not-a-route`);
   const body = await response.json();

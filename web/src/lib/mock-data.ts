@@ -12,6 +12,8 @@ export type Product = {
   tagline?: string;
   faqs?: { question: string; answer: string }[];
   stock?: number | null;
+  availability?: "available" | "coming_soon" | "sold_out";
+  addon?: { name: string; price: number } | null;
   active?: boolean;
 };
 

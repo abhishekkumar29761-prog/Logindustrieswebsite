@@ -7,6 +7,7 @@ import { LogOut, MapPin, MessageSquareText, PackageCheck, Save, UserRound } from
 
 import { clearCustomerToken, getCustomerToken, getServerCustomerToken, setCustomerSession, subscribeToCustomerAuth } from "@/lib/auth-store";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { finishGoogleSignIn, startGoogleSignIn } from "@/lib/google-sign-in";
 import { PasswordInput } from "@/components/password-input";
 
 type AccountSection = "profile" | "orders" | "addresses" | "reviews";
@@ -50,6 +51,13 @@ export function CustomerAccount() {
   const [message, setMessage] = useState("");
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const result = finishGoogleSignIn();
+    if (!result) return;
+    if (result.next) router.replace(result.next);
+    if (result.error) queueMicrotask(() => setMessage(result.error!));
+  }, [router]);
 
   useEffect(() => {
     if (!token) return;
@@ -116,6 +124,17 @@ export function CustomerAccount() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to sign in. Try again.");
     } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function continueWithGoogle() {
+    setMessage("");
+    setSubmitting(true);
+    try {
+      await startGoogleSignIn();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not start Google sign-in.");
       setSubmitting(false);
     }
   }
@@ -189,7 +208,17 @@ export function CustomerAccount() {
             <div className="max-w-lg">
               <h2 className="text-xl font-bold text-slate-950">{authMode === "login" ? "Sign in to your account" : "Create your account"}</h2>
               <p className="mt-1 text-sm text-slate-500">Sign in to save your details and view orders.</p>
-              <form onSubmit={authenticate} className="mt-6 space-y-4">
+              <button type="button" onClick={() => void continueWithGoogle()} disabled={submitting} className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-3 border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60">
+                <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5">
+                  <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z" />
+                  <path fill="#4285F4" d="M47 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.3 38 47 31.8 47 24.6z" />
+                  <path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.2z" />
+                  <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.2C6.5 42.6 14.6 48 24 48z" />
+                </svg>
+                Continue with Google
+              </button>
+              <p className="mt-4 text-center text-xs uppercase tracking-wide text-slate-400">or use email</p>
+              <form onSubmit={authenticate} className="mt-4 space-y-4">
                 {authMode === "register" && <label className="block text-sm font-medium text-slate-700">Full name<input name="fullName" autoComplete="name" required className="mt-2 w-full border border-slate-300 px-3 py-3 outline-none focus:border-cyan-800" /></label>}
                 <label className="block text-sm font-medium text-slate-700">Email address<input name="email" type="email" autoComplete="email" required className="mt-2 w-full border border-slate-300 px-3 py-3 outline-none focus:border-cyan-800" /></label>
                 <div>

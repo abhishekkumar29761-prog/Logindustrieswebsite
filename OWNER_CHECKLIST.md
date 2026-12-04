@@ -5,15 +5,29 @@ The code for the store is finished and pushed. These steps need your own account
 Until they are done, the features listed under "Needs this" will not work.
 
 ## 0. Run these two migrations first  (≈ 2 minutes)
-**Needs this:** product reviews, product tagline and FAQs.
+**Needs this:** product reviews, tagline, FAQs, Coming soon / Sold out, and add-ons.
 
 In Supabase → **SQL Editor**, run each file once, in this order:
 
 1. `api/supabase/migrations/202611210001_product_reviews.sql`
 2. `api/supabase/migrations/202612040001_product_tagline_faqs.sql`
+3. `api/supabase/migrations/202612040002_product_availability_addon.sql` (also redeploy API and web together)
 
 A customer can review a product only after their order for it is marked **Delivered**,
 and the review appears on the product page after you approve it under Admin → Reviews.
+
+## Turn on "Continue with Google"  (≈ 10 minutes)
+**Needs this:** the Google button on the customer sign-in page.
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → set up the OAuth consent screen
+   (External, app name "LOG Industries", then **Publish app**).
+2. **Create credentials → OAuth client ID → Web application**. Under *Authorised redirect URIs* add
+   `https://kjsajbdkafuvqylpziii.supabase.co/auth/v1/callback`.
+3. Supabase → **Authentication → Sign In / Providers → Google** → enable, paste the Client ID and Client secret, Save.
+4. Supabase → **Authentication → URL Configuration → Redirect URLs**, add:
+   - `https://www.logindustries.com/user`
+   - `https://logindustries.com/user`
+   - `http://localhost:3000/user` (local testing)
 
 ## 1. Run the database migration  (≈ 1 minute)
 **Needs this:** admin order notes, the "Cancelled by customer" tag, the enquiry inbox.

@@ -11,6 +11,7 @@ import { products as previewProducts, type Product } from "@/lib/mock-data";
 import { getCatalogProducts } from "@/lib/store-api";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { ProductPhoto } from "@/components/product-photo";
+import { unavailableLabel } from "@/lib/availability";
 
 export function ShoppingCartPage() {
   const router = useRouter();
@@ -60,12 +61,14 @@ export function ShoppingCartPage() {
   const lines = parseCart(cartSnapshot);
   const cartProducts = lines.map((line) => ({
     line,
-    product: catalog.find((item) => String(item.id) === line.productId),
+    product: lineProduct(catalog.find((item) => String(item.id) === line.productId), Boolean(line.withAddon)),
   }));
   const totalCount = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = cartProducts.reduce((sum, entry) => sum + (entry.product?.price ?? 0) * entry.line.quantity, 0);
   const quoteItems = cartProducts.filter(({ product }) => product?.price == null);
-  const stockProblems = cartProducts.filter(({ line, product }) => product?.stock != null && line.quantity > product.stock);
+  // Stock is shared by the with and without lines of one product.
+  const quantityOf = (productId: string) => lines.filter((line) => line.productId === productId).reduce((sum, line) => sum + line.quantity, 0);
+  const stockProblems = cartProducts.filter(({ line, product }) => product && (unavailableLabel(product) || (product.stock != null && quantityOf(line.productId) > product.stock)));
   const deliveryFee = storeConfig.deliveryFee > 0 && !(storeConfig.freeDeliveryAbove > 0 && subtotal >= storeConfig.freeDeliveryAbove) ? storeConfig.deliveryFee : 0;
   const belowMinimum = storeConfig.minOrder > 0 && quoteItems.length === 0 && subtotal < storeConfig.minOrder;
   const quoteEmail = `mailto:industrieslog@gmail.com?${new URLSearchParams({
@@ -106,7 +109,7 @@ export function ShoppingCartPage() {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          items: cartProducts.map(({ line, product }) => ({ product_id: product!.id, quantity: line.quantity })),
+          items: cartProducts.map(({ line, product }) => ({ product_id: product!.id, quantity: line.quantity, with_addon: Boolean(line.withAddon) })),
           shipping_address: { phone: address.phone.trim(), address: address.street.trim(), city: address.city.trim(), postal_code: address.postalCode.trim() },
         }),
       });
@@ -138,7 +141,7 @@ export function ShoppingCartPage() {
         <div className="grid items-start gap-8 lg:grid-cols-[1.4fr_0.8fr]">
           <section aria-label="Cart items" className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white px-4 sm:px-6">
             {cartProducts.map(({ line, product }) => product ? (
-              <article key={line.productId} className="flex gap-4 py-5 sm:gap-6">
+              <article key={`${line.productId}-${Boolean(line.withAddon)}`} className="flex gap-4 py-5 sm:gap-6">
                 <Link href={`/product/${product.slug}`} className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-white to-blue-50 sm:h-28 sm:w-28">
                   <ProductPhoto src={product.images?.[0] || product.image} alt={product.name} width={112} height={112} className="h-full w-full object-contain p-2" />
                 </Link>
@@ -146,20 +149,21 @@ export function ShoppingCartPage() {
                   <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-blue-800">{product.category}</p>
                   <Link href={`/product/${product.slug}`} className="mt-1 block font-semibold text-slate-950 hover:text-blue-900">{product.name}</Link>
                   <p className="mt-2 text-sm font-bold text-slate-900">{product.price == null ? "Price on request" : `₹${product.price.toLocaleString("en-IN")}`}</p>
-                  {product.stock != null && line.quantity > product.stock && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700">{product.stock === 0 ? "Out of stock — please remove it." : `Only ${product.stock} available — reduce the quantity.`}</p>}
+                  {unavailableLabel(product) ? <p role="alert" className="mt-1 text-xs font-semibold text-rose-700">{unavailableLabel(product)}. Please remove it.</p>
+                    : product.stock != null && quantityOf(line.productId) > product.stock && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700">Only {product.stock} available. Reduce the quantity.</p>}
                   <div className="mt-3 flex items-center gap-2">
-                    <button type="button" aria-label={`Decrease ${product.name} quantity`} onClick={() => setCartQuantity(line.productId, line.quantity - 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-300 text-slate-700 transition hover:bg-slate-100"><Minus className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label={`Decrease ${product.name} quantity`} onClick={() => setCartQuantity(line.productId, line.quantity - 1, line.withAddon)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-300 text-slate-700 transition hover:bg-slate-100"><Minus className="h-3.5 w-3.5" /></button>
                     <span aria-label="Quantity" className="min-w-6 text-center text-sm font-semibold">{line.quantity}</span>
-                    <button type="button" aria-label={`Increase ${product.name} quantity`} disabled={product.stock != null && line.quantity >= product.stock} onClick={() => setCartQuantity(line.productId, line.quantity + 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-300 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button>
-                    <button type="button" onClick={() => removeCartItem(line.productId)} className="ml-2 inline-flex min-h-10 items-center gap-1 px-1 text-xs font-medium text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" />Remove</button>
+                    <button type="button" aria-label={`Increase ${product.name} quantity`} disabled={product.stock != null && quantityOf(line.productId) >= product.stock} onClick={() => setCartQuantity(line.productId, line.quantity + 1, line.withAddon)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-300 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => removeCartItem(line.productId, line.withAddon)} className="ml-2 inline-flex min-h-10 items-center gap-1 px-1 text-xs font-medium text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" />Remove</button>
                   </div>
                 </div>
                 <p className="hidden text-right text-sm font-bold text-slate-900 sm:block">{product.price == null ? "On request" : `₹${(product.price * line.quantity).toLocaleString("en-IN")}`}</p>
               </article>
             ) : (
-              <article key={line.productId} className="flex items-center justify-between gap-4 py-5">
+              <article key={`${line.productId}-${Boolean(line.withAddon)}`} className="flex items-center justify-between gap-4 py-5">
                 <p className="text-sm text-slate-600">A product in this cart is no longer available.</p>
-                <button type="button" onClick={() => removeCartItem(line.productId)} className="text-sm font-semibold text-red-700">Remove</button>
+                <button type="button" onClick={() => removeCartItem(line.productId, line.withAddon)} className="text-sm font-semibold text-red-700">Remove</button>
               </article>
             ))}
           </section>
@@ -204,6 +208,14 @@ export function ShoppingCartPage() {
       </div>
     </main>
   );
+}
+
+// Applies the chosen add-on to the name and price. A removed add-on makes the line unavailable.
+function lineProduct(product: Product | undefined, withAddon: boolean): Product | undefined {
+  if (!product || !withAddon) return product;
+  if (!product.addon) return undefined;
+  const { name, price } = product.addon;
+  return { ...product, name: `${product.name} + ${name}`, price: product.price == null ? null : product.price + price };
 }
 
 function getCartSubscription(onChange: () => void) {
