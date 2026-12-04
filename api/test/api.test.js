@@ -118,6 +118,16 @@ test("product reviews require a valid star rating, title, and review body", () =
   assert.match(app.locals.validateProductReview({ rating: 4, title: "Great product", body: "short" }).error, /Review must/);
 });
 
+test("product tagline and FAQs are optional, trimmed and validated", () => {
+  const { validateProductExtras } = app.locals;
+  assert.deepEqual(validateProductExtras({}).value, {});
+  assert.deepEqual(validateProductExtras({ tagline: "  ", faqs: [] }).value, { tagline: null, faqs: [] });
+  assert.deepEqual(validateProductExtras({ faqs: [{ question: " Q? ", answer: " A ", extra: 1 }] }).value, { faqs: [{ question: "Q?", answer: "A" }] });
+  assert.match(validateProductExtras({ tagline: "x".repeat(201) }).error, /tagline/);
+  assert.match(validateProductExtras({ faqs: [{ question: "Q?", answer: "" }] }).error, /FAQ/);
+  assert.match(validateProductExtras({ faqs: "nope" }).error, /faqs/);
+});
+
 test("unknown API paths return a JSON 404", async () => {
   const response = await fetch(`${baseUrl}/api/not-a-route`);
   const body = await response.json();

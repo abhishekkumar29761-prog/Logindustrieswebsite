@@ -5,6 +5,7 @@ import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
 
 import { ProductCard } from "@/components/product-card";
 import { ProductDescription } from "@/components/product-description";
+import { ProductFaqs } from "@/components/product-faqs";
 import { ProductGallery } from "@/components/product-gallery";
 import { ProductReviews } from "@/components/product-reviews";
 import { AddToCartButton } from "@/components/add-to-cart-button";
@@ -66,6 +67,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             {product.category}
           </span>
           <h1 className="mt-5 text-3xl font-black tracking-tight text-[#102b43] sm:text-4xl">{product.name}</h1>
+          {product.tagline && <p className="mt-2 text-sm leading-6 text-slate-500">{product.tagline}</p>}
 
           <div className="mt-6 flex items-end gap-3">
             {product.price != null ? (
@@ -83,6 +85,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <StockBadge product={product} className="mt-4" />
 
           {product.description?.trim() && <ProductDescription description={product.description} />}
+          {!!product.faqs?.length && <ProductFaqs faqs={product.faqs} />}
 
           <div className="mt-8 max-w-md rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
             <AddToCartButton product={product} />

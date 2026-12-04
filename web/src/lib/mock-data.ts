@@ -9,6 +9,8 @@ export type Product = {
   image: string;
   images?: string[];
   description?: string;
+  tagline?: string;
+  faqs?: { question: string; answer: string }[];
   stock?: number | null;
   active?: boolean;
 };

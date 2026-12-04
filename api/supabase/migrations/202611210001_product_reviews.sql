@@ -35,3 +35,5 @@ for select using (status = 'approved');
 drop policy if exists product_reviews_read_self_or_admin on public.product_reviews;
 create policy product_reviews_read_self_or_admin on public.product_reviews
 for select using (user_id = auth.uid() or public.is_admin());
+
+notify pgrst, 'reload schema';

@@ -42,6 +42,10 @@ function normalizeProduct(value: unknown): Product | null {
     image,
     images: displayImages,
     description: typeof row.description === "string" ? row.description : "",
+    tagline: typeof row.tagline === "string" ? row.tagline.trim() : "",
+    faqs: Array.isArray(row.faqs)
+      ? row.faqs.filter((item): item is { question: string; answer: string } => typeof item?.question === "string" && typeof item?.answer === "string")
+      : [],
     stock: typeof row.stock === "number" ? row.stock : null,
     active: typeof row.active === "boolean" ? row.active : true,
   };

@@ -61,6 +61,7 @@ function ProductEditorForm({
   const categorySlug = categories.some((category) => category.slug === chosenCategory) ? chosenCategory : categories[0]?.slug ?? "";
   const [images, setImages] = useState<string[]>(product?.images?.length ? product.images : (product?.image ? [product.image] : []));
   const [pendingImageDeletes, setPendingImageDeletes] = useState<string[]>([]);
+  const [faqs, setFaqs] = useState(() => (product?.faqs ?? []).map((faq, index) => ({ ...faq, key: String(index) })));
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -109,6 +110,10 @@ function ProductEditorForm({
     });
   }
 
+  function updateFaq(key: string, field: "question" | "answer", value: string) {
+    setFaqs((current) => current.map((faq) => faq.key === key ? { ...faq, [field]: value } : faq));
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -116,6 +121,7 @@ function ProductEditorForm({
     const priceValue = String(form.get("price") || "").trim();
     const originalPriceValue = String(form.get("original_price") || "").trim();
     const stockValue = String(form.get("stock") || "").trim();
+    const tagline = String(form.get("tagline") || "").trim();
     const payload = {
       name: name.trim(),
       slug: slug.trim(),
@@ -126,6 +132,9 @@ function ProductEditorForm({
       description: String(form.get("description") || "").trim(),
       is_active: form.get("is_active") === "on",
       images,
+      // Sent only when there is something to save or clear, so other edits work before the migration is run.
+      ...(tagline || product?.tagline ? { tagline } : {}),
+      ...(faqs.length || product?.faqs?.length ? { faqs: faqs.map(({ question, answer }) => ({ question, answer })) } : {}),
     };
     try {
       await adminRequest(
@@ -167,6 +176,9 @@ function ProductEditorForm({
           className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm"
         />
       </label>
+      <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Tagline (optional, shown under the name)
+        <input name="tagline" maxLength={200} defaultValue={product?.tagline ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+      </label>
       <label className="text-xs font-semibold text-slate-600">Slug
         <input name="slug" value={slug} onChange={(event) => setSlug(event.currentTarget.value)} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
@@ -187,6 +199,27 @@ function ProductEditorForm({
       <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Description
         <textarea name="description" rows={3} maxLength={10000} defaultValue={product?.description ?? ""} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
       </label>
+
+      <fieldset className="sm:col-span-2">
+        <legend className="mb-2 text-xs font-semibold text-slate-600">FAQs (optional)</legend>
+        {faqs.map((faq, index) => <div key={faq.key} className="mb-3 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-600">FAQ {index + 1}</span>
+            <button type="button" onClick={() => setFaqs((current) => current.filter((item) => item.key !== faq.key))} aria-label={`Delete FAQ ${index + 1}`} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition hover:bg-red-50">
+              <Trash2 className="h-3.5 w-3.5" />Delete
+            </button>
+          </div>
+          <label className="mt-2 block text-xs font-semibold text-slate-600">Question
+            <input required maxLength={300} value={faq.question} onChange={(event) => updateFaq(faq.key, "question", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+          </label>
+          <label className="mt-2 block text-xs font-semibold text-slate-600">Answer
+            <textarea required rows={2} maxLength={2000} value={faq.answer} onChange={(event) => updateFaq(faq.key, "answer", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-200 sm:text-sm" />
+          </label>
+        </div>)}
+        <button type="button" disabled={faqs.length >= 20} onClick={() => setFaqs((current) => [...current, { question: "", answer: "", key: crypto.randomUUID() }])} className="inline-flex min-h-9 items-center gap-1.5 border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-cyan-800 disabled:opacity-60">
+          <Plus className="h-3.5 w-3.5" />Add FAQ
+        </button>
+      </fieldset>
 
       <fieldset className="sm:col-span-2">
         <legend className="mb-2 text-xs font-semibold text-slate-600">Product photos (JPG, PNG, WebP; up to 2 MB each)</legend>

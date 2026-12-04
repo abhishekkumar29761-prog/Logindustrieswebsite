@@ -4,6 +4,17 @@ The code for the store is finished and pushed. These steps need your own account
 (Supabase, Google, hosting), so they could not be done from the code side.
 Until they are done, the features listed under "Needs this" will not work.
 
+## 0. Run these two migrations first  (≈ 2 minutes)
+**Needs this:** product reviews, product tagline and FAQs.
+
+In Supabase → **SQL Editor**, run each file once, in this order:
+
+1. `api/supabase/migrations/202611210001_product_reviews.sql`
+2. `api/supabase/migrations/202612040001_product_tagline_faqs.sql`
+
+A customer can review a product only after their order for it is marked **Delivered**,
+and the review appears on the product page after you approve it under Admin → Reviews.
+
 ## 1. Run the database migration  (≈ 1 minute)
 **Needs this:** admin order notes, the "Cancelled by customer" tag, the enquiry inbox.
 

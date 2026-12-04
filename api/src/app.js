@@ -32,6 +32,8 @@ app.use(cors({
   allowedHeaders: ["Content-Type", "Authorization"],
   methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
 }));
+// Product saves carry the description and FAQs, so they need more room than other requests.
+app.use("/api/admin/products", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "32kb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: "draft-8", legacyHeaders: false }));
 
@@ -86,6 +88,35 @@ function validateProductReview(input) {
 
 app.locals.validateProductReview = validateProductReview;
 
+const maxTaglineLength = 200;
+const maxFaqs = 20;
+
+// Checks the optional tagline and FAQs, returning trimmed values for the fields that were sent.
+function validateProductExtras(input) {
+  const { tagline, faqs } = input || {};
+  const value = {};
+  if (tagline !== undefined) {
+    if (tagline !== null && (typeof tagline !== "string" || tagline.trim().length > maxTaglineLength)) {
+      return { error: `tagline must be ${maxTaglineLength} characters or fewer.` };
+    }
+    value.tagline = tagline?.trim() || null;
+  }
+  if (faqs !== undefined) {
+    if (!Array.isArray(faqs) || faqs.length > maxFaqs) return { error: `faqs must be a list of up to ${maxFaqs} items.` };
+    value.faqs = [];
+    for (const faq of faqs) {
+      const question = typeof faq?.question === "string" ? faq.question.trim() : "";
+      const answer = typeof faq?.answer === "string" ? faq.answer.trim() : "";
+      if (!question || !answer || question.length > 300 || answer.length > 2000) {
+        return { error: "Each FAQ needs a question (up to 300 characters) and an answer (up to 2000 characters)." };
+      }
+      value.faqs.push({ question, answer });
+    }
+  }
+  return { value };
+}
+app.locals.validateProductExtras = validateProductExtras;
+
 function isProductStorageImage(value) {
   if (typeof value !== "string") return false;
   try {
@@ -123,6 +154,8 @@ function toProduct(row) {
     image: mainImage,
     images: images.length ? images : (mainImage ? [mainImage] : []),
     description: row.description || "",
+    tagline: row.tagline || "",
+    faqs: Array.isArray(row.faqs) ? row.faqs : [],
     stock: row.stock,
     active: row.is_active,
   };
@@ -574,12 +607,14 @@ app.post("/api/admin/products", requireDatabase, admin, async (req, res, next) =
   if (images !== undefined && !validateImages(images)) return res.status(400).json({ error: `images must be an array of up to ${maxProductImages} https URLs.` });
   if (description !== undefined && description !== null && (typeof description !== "string" || description.length > 10000)) return res.status(400).json({ error: "description must be 10000 characters or fewer." });
   if (isActive !== undefined && typeof isActive !== "boolean") return res.status(400).json({ error: "is_active must be a boolean." });
+  const extras = validateProductExtras(req.body);
+  if (extras.error) return res.status(400).json({ error: extras.error });
   try {
     const { data, error } = await serviceClient.from("products").insert({
       slug, name: name.trim(), category_slug: categorySlug, price: price ?? null,
       original_price: originalPrice ?? null, images: images ?? (imageUrl ? [imageUrl] : []),
       image_url: images ? (images[0] || null) : (imageUrl || null), description: description || null,
-      stock: stock ?? null, is_active: isActive ?? true,
+      stock: stock ?? null, is_active: isActive ?? true, ...extras.value,
     }).select("*, categories(name, slug)").single();
     if (error) return next(error);
     res.status(201).json({ item: toProduct(data) });
@@ -587,7 +622,7 @@ app.post("/api/admin/products", requireDatabase, admin, async (req, res, next) =
 });
 
 app.patch("/api/admin/products/:id", requireDatabase, admin, async (req, res, next) => {
-  const fields = ["slug", "name", "category_slug", "price", "original_price", "image_url", "images", "description", "stock", "is_active"];
+  const fields = ["slug", "name", "category_slug", "price", "original_price", "image_url", "images", "description", "stock", "is_active", "tagline", "faqs"];
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => fields.includes(key)));
   if (!Object.keys(patch).length) return res.status(400).json({ error: "No editable product fields provided." });
   if (patch.slug !== undefined && (typeof patch.slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(patch.slug))) return res.status(400).json({ error: "slug must contain lowercase letters, numbers, and hyphens." });
@@ -602,6 +637,9 @@ app.patch("/api/admin/products/:id", requireDatabase, admin, async (req, res, ne
   else if (patch.image_url !== undefined) patch.images = patch.image_url ? [patch.image_url] : [];
   if (patch.description !== undefined && patch.description !== null && (typeof patch.description !== "string" || patch.description.length > 10000)) return res.status(400).json({ error: "description must be 10000 characters or fewer." });
   if (patch.is_active !== undefined && typeof patch.is_active !== "boolean") return res.status(400).json({ error: "is_active must be a boolean." });
+  const extras = validateProductExtras(patch);
+  if (extras.error) return res.status(400).json({ error: extras.error });
+  Object.assign(patch, extras.value);
   try {
     const { data, error } = await serviceClient.from("products").update(patch).eq("id", req.params.id)
       .select("*, categories(name, slug)").maybeSingle();
@@ -856,6 +894,13 @@ app.use((error, req, res, next) => {
       && /(does not exist|not found|schema cache|could not find)/i.test(errorDetails)) {
     return res.status(503).json({
       error: "The products.images column is missing. Run migration 202611010001_product_images.sql in Supabase.",
+    });
+  }
+  if ((error.code === "42703" || error.code === "PGRST204")
+      && /\b(tagline|faqs)\b/i.test(errorDetails)
+      && /(does not exist|not found|schema cache|could not find)/i.test(errorDetails)) {
+    return res.status(503).json({
+      error: "Tagline and FAQs are not set up. Run migration 202612040001_product_tagline_faqs.sql in Supabase.",
     });
   }
   if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Request body is not valid JSON." });
